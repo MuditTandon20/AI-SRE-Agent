@@ -42,6 +42,40 @@ def start(client, incident_id, scenario="database_pool"):
     return response.json()["id"]
 
 
+@pytest.mark.parametrize("overlapping_citations", [False, True])
+def test_model_timeout_and_invalid_citations_produce_safe_report(
+    runtime, monkeypatch, overlapping_citations
+):
+    from ai_sre_agent.providers import deterministic_analysis
+
+    client, store, _, settings = runtime
+    settings.llm_provider = "ollama"
+    settings.model_timeout_seconds = 45
+    settings.connector_timeout_seconds = 5
+
+    class Model:
+        def __init__(self, configuration, http):
+            assert 5 < http.timeout <= 45
+
+        def analyze(self, incident, evidence):
+            result = deterministic_analysis(evidence)
+            if overlapping_citations:
+                hypothesis = result.hypotheses[0]
+                hypothesis.contradicting_evidence = hypothesis.supporting_evidence[:]
+            return result, {"prompt_tokens": 20}
+
+    monkeypatch.setattr("ai_sre_agent.workflow.analyst_provider", Model)
+    run_id = start(client, create_incident(client))
+    assert run_once(store, settings)
+    report = Report.model_validate(store.report(run_id))
+    assert report.provider == "ollama"
+    assert report.analysis.outcome == (
+        "insufficient_evidence" if overlapping_citations else "hypotheses"
+    )
+    if overlapping_citations:
+        assert "model: ValueError" in report.limitations
+
+
 def test_end_to_end_report_history_notifications(runtime):
     client, store, conn, settings = runtime
     incident_id = create_incident(client)
@@ -267,7 +301,7 @@ def test_invalid_model_citations_produce_insufficient_evidence(runtime, monkeypa
                 recommendations=[],
             ), {}
 
-    monkeypatch.setattr("ai_sre_agent.workflow.OpenAIProvider", InvalidModel)
+    monkeypatch.setattr("ai_sre_agent.workflow.analyst_provider", InvalidModel)
     investigation_id = start(client, create_incident(client))
     run_once(store, settings)
     report = store.report(investigation_id)

@@ -166,12 +166,18 @@ def history(
 
 @router.delete("/history/{document_id}", dependencies=[Depends(operator)])
 def delete_history(document_id: UUID, request: Request):
-    with request.app.state.pool.connection() as conn:
-        row = conn.execute(
-            "DELETE FROM historical_documents WHERE id=%s RETURNING id", (document_id,)
+    with request.app.state.pool.connection() as conn, conn.cursor() as cur:
+        row = cur.execute(
+            "DELETE FROM historical_documents WHERE id=%s RETURNING incident_id", (document_id,)
         ).fetchone()
         if not row:
             raise HTTPException(404, "Document not found")
+        Store.event(
+            cur,
+            row[0],
+            "history.deleted",
+            {"actor": authorize(request), "document_id": str(document_id)},
+        )
     return {"deleted": str(document_id)}
 
 

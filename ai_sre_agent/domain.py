@@ -50,6 +50,8 @@ class Analysis(StrictModel):
             raise ValueError("Hypothesis outcome requires supporting hypotheses")
         if self.outcome == "insufficient_evidence" and not self.missing_evidence:
             raise ValueError("Insufficient evidence must explain missing signals")
+        if self.outcome == "insufficient_evidence" and self.hypotheses:
+            raise ValueError("Insufficient evidence cannot retain causal hypotheses")
         return self
 
 

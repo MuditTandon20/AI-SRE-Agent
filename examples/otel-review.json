@@ -1,0 +1,16 @@
+{
+  "reviewer": "REPLACE_WITH_REVIEWER",
+  "ground_truth_rank": null,
+  "abstention_appropriate": null,
+  "citation_judgements": [],
+  "dimensions": {
+    "root_cause_ranking": {"score": 0, "notes": ""},
+    "evidence_quality": {"score": 0, "notes": ""},
+    "service_localization": {"score": 0, "notes": ""},
+    "contradictions": {"score": 0, "notes": ""},
+    "uncertainty": {"score": 0, "notes": ""},
+    "tool_behavior": {"score": 0, "notes": ""},
+    "traceability": {"score": 0, "notes": ""},
+    "recovery": {"score": 0, "notes": ""}
+  }
+}

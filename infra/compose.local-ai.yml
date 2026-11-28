@@ -1,0 +1,18 @@
+# Optional free local inference. Explicit model download is required; no paid fallback.
+# docker compose -f infra/compose.yml -f infra/compose.local-ai.yml --profile local-ai up -d
+services:
+  api:
+    environment:
+      INFERENCE_URL: http://ollama:11434/v1
+  worker:
+    environment:
+      INFERENCE_URL: http://ollama:11434/v1
+  ollama:
+    image: ollama/ollama:0.40.19
+    profiles: [local-ai]
+    ports: ['127.0.0.1:11434:11434']
+    volumes: [ollama_models:/root/.ollama]
+    mem_limit: 2g
+    restart: unless-stopped
+volumes:
+  ollama_models:

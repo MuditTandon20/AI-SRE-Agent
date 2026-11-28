@@ -16,7 +16,7 @@ spec:
           command: [python, -m, ai_sre_agent.migrate]
           envFrom:
             - configMapRef: {name: ai-sre-config}
-            - secretRef: {name: ai-sre-secrets}
+            - secretRef: {name: ai-sre-migration-secrets}
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           resources:
             requests: {cpu: 100m, memory: 128Mi}

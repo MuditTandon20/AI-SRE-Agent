@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenTelemetry lab run v1",
+  "type": "object",
+  "required": ["schema_version", "id", "scenario", "status", "started_at", "ground_truth", "versions", "before", "score", "notes"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "scenario": {"enum": ["T-01", "T-02", "T-03", "T-04", "T-05", "T-06", "T-07", "T-08", "T-09", "T-10", "T-11", "T-12"]},
+    "status": {"enum": ["complete", "partial", "failed", "blocked"]},
+    "started_at": {"type": "string", "format": "date-time"},
+    "finished_at": {"type": "string", "format": "date-time"},
+    "ground_truth": {"type": "object", "required": ["service", "cause", "flag", "variant"]},
+    "versions": {"type": "object", "required": ["demo", "sre", "provider", "profile", "source_sha256"]},
+    "before": {"type": "object"},
+    "during": {"type": "object"},
+    "after": {"type": "object"},
+    "recovery": {"type": "object", "required": ["status"]},
+    "report": {"type": "object"},
+    "investigation_id": {"type": "string"},
+    "incident_id": {"type": "integer", "minimum": 1},
+    "duration_seconds": {"type": "number", "minimum": 0},
+    "first_useful_report_seconds": {"type": "number", "minimum": 0},
+    "score": {"type": ["object", "null"]},
+    "notes": {"type": "array", "items": {"type": "string"}}
+  }
+}

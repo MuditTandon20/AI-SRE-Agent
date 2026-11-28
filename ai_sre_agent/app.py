@@ -21,6 +21,7 @@ from prometheus_client import (
 from psycopg_pool import PoolClosed, PoolTimeout
 
 from ai_sre_agent.config import Settings
+from ai_sre_agent.console import router as console_router
 from ai_sre_agent.database import create_pool
 from ai_sre_agent.incidents import (
     Incident,
@@ -65,6 +66,7 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
     app = FastAPI(title="AI SRE Agent", version="0.1.0-dev", lifespan=lifespan)
     app.include_router(router)
     app.include_router(remediation_router)
+    app.include_router(console_router)
     public_paths = {
         "/",
         "/health",
@@ -96,18 +98,6 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
 
     @app.middleware("http")
     async def access_and_size(request: Request, call_next):
-        is_approval = request.url.path.startswith("/remediation/") and request.url.path.endswith(
-            ("/approve", "/revoke")
-        )
-        if (
-            request.url.path not in public_paths
-            and not request.url.path.startswith("/webhooks/")
-            and not is_approval
-        ):
-            try:
-                authorize(request)
-            except HTTPException as exc:
-                return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
         if request.method in {"POST", "PATCH", "PUT"}:
             chunks = bytearray()
             async for chunk in request.stream():
@@ -117,6 +107,38 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
                         status_code=413, content={"detail": "Request body too large"}
                     )
             request._body = bytes(chunks)
+        is_approval = request.url.path.startswith("/remediation/") and request.url.path.endswith(
+            ("/approve", "/revoke")
+        )
+        if (
+            request.url.path not in public_paths
+            and not request.url.path.startswith("/webhooks/")
+            and not is_approval
+        ):
+            try:
+                await run_in_threadpool(authorize, request)
+            except HTTPException as exc:
+                return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+        account = getattr(request.state, "account", None)
+        if account and request.method not in {"GET", "HEAD"}:
+
+            def audit_identity():
+                from ai_sre_agent.store import Store
+
+                with request.app.state.pool.connection() as conn, conn.cursor() as cur:
+                    Store.event(
+                        cur,
+                        None,
+                        "access.mutation_requested",
+                        {
+                            "actor": account.name,
+                            "role": account.role,
+                            "method": request.method,
+                            "path": request.url.path,
+                        },
+                    )
+
+            await run_in_threadpool(audit_identity)
         return await call_next(request)
 
     registry = CollectorRegistry()
@@ -174,6 +196,17 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
     def root():
         return {"message": "AI SRE Agent API is running"}
 
+    @app.get("/auth/me")
+    def identity(request: Request):
+        actor = authorize(request)
+        account = getattr(request.state, "account", None)
+        return {
+            "name": actor,
+            "role": account.role if account else "legacy-operator",
+            "services": account.services if account else ["*"],
+            "environments": account.environments if account else ["*"],
+        }
+
     @app.get("/health")
     def health():
         return {"status": "ok"}
@@ -203,11 +236,30 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
 
     @app.get("/incidents", response_model=IncidentPage)
     def list_incidents(
+        request: Request,
         repository: Repository,
         limit: Annotated[int, Query(ge=1, le=100)] = 20,
         offset: Annotated[int, Query(ge=0, le=1000000)] = 0,
     ):
-        return {"items": repository.list(limit, offset), "limit": limit, "offset": offset}
+        from psycopg.rows import dict_row
+
+        from ai_sre_agent.accounts import scope_conditions
+
+        clauses, params = scope_conditions(request)
+        if clauses:
+            with (
+                request.app.state.pool.connection() as conn,
+                conn.cursor(row_factory=dict_row) as cur,
+            ):
+                items = cur.execute(
+                    "SELECT * FROM incidents WHERE "
+                    + " AND ".join(clauses)
+                    + " ORDER BY id DESC LIMIT %s OFFSET %s",
+                    (*params, limit, offset),
+                ).fetchall()
+        else:
+            items = repository.list(limit, offset)
+        return {"items": items, "limit": limit, "offset": offset}
 
     @app.get("/incidents/{incident_id}", response_model=Incident)
     def get_incident(incident_id: Annotated[int, Path(gt=0)], repository: Repository):

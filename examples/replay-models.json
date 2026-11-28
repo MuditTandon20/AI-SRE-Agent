@@ -1,0 +1,6 @@
+{
+  "models": [
+    {"model_id": "scripted-success-demo", "command": ["python", "examples/replay_adapter.py", "success"]},
+    {"model_id": "scripted-diagnosis-only-demo", "command": ["python", "examples/replay_adapter.py", "diagnosis-only"]}
+  ]
+}

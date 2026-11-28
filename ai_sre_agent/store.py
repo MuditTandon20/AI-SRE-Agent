@@ -47,9 +47,16 @@ class Store:
             >= settings.queue_limit
         ):
             raise QueueFull("Investigation queue is full")
+        saved = cur.execute("SELECT body FROM console_settings WHERE name='ai'").fetchone()
+        analyst = (
+            saved["body"]
+            if saved
+            else {"provider": settings.llm_provider, "model": settings.openai_model}
+        )
         row = cur.execute(
-            "INSERT INTO investigations (id,incident_id,mode,scenario) VALUES (%s,%s,%s,%s) RETURNING *",
-            (uuid4(), incident_id, settings.execution_mode, scenario),
+            "INSERT INTO investigations (id,incident_id,mode,scenario,analyst_config) "
+            "VALUES (%s,%s,%s,%s,%s) RETURNING *",
+            (uuid4(), incident_id, settings.execution_mode, scenario, Jsonb(analyst)),
         ).fetchone()
         self.event(cur, incident_id, "investigation.queued", {"mode": row["mode"]}, row["id"])
         return row
@@ -187,7 +194,7 @@ class Store:
             ).fetchone()
             return row[0] if row else None
 
-    def reserve(self, job, kind, settings):
+    def reserve(self, job, kind, settings, provider=None):
         """Reserve before side effects so a crash cannot reset call budgets."""
         key = "tool_calls" if kind == "tool" else "model_calls"
         limit = settings.max_tool_calls if kind == "tool" else settings.max_model_calls
@@ -200,6 +207,12 @@ class Store:
             usage = current["budget"]
             if usage.get(key, 0) >= limit:
                 raise BudgetExceeded(f"{kind} budget exhausted")
+            if kind == "model":
+                from ai_sre_agent.rate_limits import reserve_provider
+
+                reserve_provider(
+                    cur, provider or settings.llm_provider, settings.provider_requests_per_minute
+                )
             usage[key] = usage.get(key, 0) + 1
             cur.execute(
                 "UPDATE investigations SET budget=%s WHERE id=%s", (Jsonb(usage), job["id"])
@@ -212,6 +225,11 @@ class Store:
                 job["id"],
             )
             return usage
+
+    def activity(self, job, kind, details):
+        with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            self.fence(cur, job)
+            self.event(cur, job["incident_id"], kind, details, job["id"])
 
     def checkpoint(self, job, stage, body):
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:

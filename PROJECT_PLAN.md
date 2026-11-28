@@ -437,3 +437,10 @@ A feature is done when its behavior meets the linked FR acceptance criteria, mea
 First delivery: M0 only, in small reviewable changes. Inventory and preserve the existing database, add configuration/dependency completeness, introduce a reviewed migration path, extract application boundaries without breaking `main:app`, add incident retrieval/readiness, and establish CI. Do not automatically recreate or delete a developer's existing database to make setup pass.
 
 This full roadmap plans every PRD functional requirement. Optional vendors, additional connectors, production writes and deployment maturity remain explicitly gated rather than being bundled into v0.1.
+# PRD v2 product layer
+
+The existing M0–M12 plan remains the backend baseline. The updated PRD is transcribed in [docs/product-requirements-v2.md](docs/product-requirements-v2.md).
+
+The console foundation, first-value flow, evidence/trust views, supported-provider setup, integration/operations screens and human review are implemented in `web/` and the console API. See [setup](docs/console.md), [contracts](docs/frontend-api-contract.md) and [verification](docs/console-verification.md).
+
+The local hardening update implements compatible self-hosted inference adapters, benchmark comparison, trace-backed dependencies and named/scoped installation accounts. Remaining work is live-provider quality evaluation, repeated telemetry scenario acceptance, external trials and deployment-specific production gates. Existing adapters and templates are not treated as live-service verification. See the current implementation status and code-review report rather than interpreting earlier planning snapshots as current gaps.

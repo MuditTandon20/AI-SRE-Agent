@@ -19,7 +19,7 @@ spec:
           ports: [{containerPort: 8000}]
           envFrom:
             - configMapRef: {name: ai-sre-config}
-            - secretRef: {name: ai-sre-secrets}
+            - secretRef: {name: ai-sre-api-secrets}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           resources:
             requests: {cpu: 100m, memory: 256Mi}

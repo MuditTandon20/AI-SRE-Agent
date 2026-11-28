@@ -1,0 +1,83 @@
+{
+  "recorded_date": "2026-11-28",
+  "environment": "Local Windows development host; Docker Linux containers and Microsoft Edge",
+  "python_tests": {
+    "passed": 163,
+    "skipped": 0
+  },
+  "frontend_unit_tests": {
+    "passed": 7
+  },
+  "browser_flow_tests": {
+    "passed": 4
+  },
+  "typecheck": "passed",
+  "lint_and_format": "passed",
+  "console_production_build": "passed",
+  "package_inspection": "passed",
+  "browser_api_worker_database": "passed",
+  "backup_restore": "passed",
+  "database_role_separation": "passed",
+  "local_read_load": {
+    "requests": 1000,
+    "successes": 1000,
+    "p50_seconds": 0.11278509999829112,
+    "p95_seconds": 0.26531709999835584
+  },
+  "demo": {
+    "path": "docs/demo/portfolio-demo.webm",
+    "duration_seconds": 199.96,
+    "analyst": "deterministic",
+    "evidence_mode": "fixture",
+    "captions": true
+  },
+  "local_model": {
+    "status": "passed",
+    "model": "qwen2.5:1.5b",
+    "provider": "ollama",
+    "mode": "live",
+    "workload": "controlled local synthetic lab",
+    "report_seconds": 28.766,
+    "outcome": "insufficient_evidence",
+    "evidence_by_kind": {
+      "metrics": 1,
+      "logs": 3,
+      "runbook": 2
+    },
+    "usage": {
+      "cost_usd": null,
+      "tool_calls": 4,
+      "model_calls": 1,
+      "provider_usage": {
+        "total_tokens": 2044,
+        "prompt_tokens": 1858,
+        "completion_tokens": 186,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      }
+    },
+    "requests": {
+      "healthy": {
+        "200": 8
+      },
+      "fault": {
+        "200": 90,
+        "503": 270
+      }
+    },
+    "recovery": {
+      "200": 8
+    },
+    "prompt_version": "2",
+    "source_sha256": "e5b7f1c96db596aac4ad183545e301840a0de82713b9a4556c87f59930333e02"
+  },
+  "limitations": [
+    "Local verification is not a hosted CI result or production acceptance",
+    "The recorded browser demo uses synthetic fixture evidence and the deterministic analyst",
+    "Local model telemetry comes from a controlled synthetic workload; final valid abstention is not a successful causal diagnosis",
+    "Earlier 1.5B output added an unsupported configuration-change attribution; the exploratory 3B run failed model validation",
+    "Exploratory model runs changed prompt/schema and context budgets; no controlled model-quality comparison is claimed",
+    "Local load timings are not production capacity guarantees; independent causal accuracy and manual MTTI remain unmeasured"
+  ]
+}

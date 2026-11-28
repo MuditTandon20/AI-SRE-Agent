@@ -1,15 +1,17 @@
 """Repeatable synthetic baseline; optional live provider comparisons are explicit."""
 
 import argparse
+import hashlib
 import json
 import os
 import statistics
 import time
+from importlib.resources import files
 from pathlib import Path
 
 from ai_sre_agent.config import Settings
 from ai_sre_agent.connectors import Connectors
-from ai_sre_agent.providers import JevDecisionAdapter, OpenAIProvider, deterministic_analysis
+from ai_sre_agent.providers import JevDecisionAdapter, analyst_provider, deterministic_analysis
 from ai_sre_agent.scenarios import expected_outcome, scenario_names
 
 
@@ -26,8 +28,8 @@ def evaluate(settings, repeats=1, include_jev=False):
             }
             evidence = Connectors(settings).fixture(incident, name)
             started = time.perf_counter()
-            if settings.llm_provider == "openai":
-                analysis, usage = OpenAIProvider(settings).analyze(incident, evidence)
+            if settings.llm_provider != "deterministic":
+                analysis, usage = analyst_provider(settings).analyze(incident, evidence)
             else:
                 analysis, usage = deterministic_analysis(evidence), {}
             decision = None
@@ -66,7 +68,17 @@ def evaluate(settings, repeats=1, include_jev=False):
     negative = [row for row in rows if row["expected"] is None]
     return {
         "dataset": "synthetic-v1",
+        "dataset_sha256": hashlib.sha256(
+            files("ai_sre_agent")
+            .joinpath("scenarios.py")
+            .read_text(encoding="utf-8")
+            .replace("\r\n", "\n")
+            .encode()
+        ).hexdigest(),
         "provider": settings.llm_provider,
+        "model": settings.openai_model
+        if settings.llm_provider != "deterministic"
+        else "deterministic",
         "cases": len(rows),
         "top1_accuracy_nonambiguous": sum(x["correct"] for x in positive) / len(positive),
         "correct_abstention_rate": sum(x["abstained"] for x in negative) / len(negative),
@@ -89,6 +101,13 @@ def main():
     parser.add_argument("--output", default="artifacts/benchmark.json")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--live-model", action="store_true")
+    parser.add_argument(
+        "--provider",
+        choices=["deterministic", "ollama", "vllm", "custom_endpoint", "openai"],
+        default="deterministic",
+    )
+    parser.add_argument("--model", default=None)
+    parser.add_argument("--inference-url", default=None)
     parser.add_argument("--jev", action="store_true")
     args = parser.parse_args()
     if not 1 <= args.repeats <= 5:
@@ -97,9 +116,11 @@ def main():
         postgres_db="unused",
         postgres_user="unused",
         postgres_password="unused",
-        llm_provider="openai" if args.live_model else "deterministic",
+        llm_provider="openai" if args.live_model else args.provider,
         openai_api_key=os.environ.get("OPENAI_API_KEY"),
-        openai_model=os.environ.get("OPENAI_MODEL", "gpt-6.1-sol"),
+        openai_model=args.model or os.environ.get("OPENAI_MODEL", "gpt-6.1-sol"),
+        inference_url=args.inference_url or os.environ.get("INFERENCE_URL"),
+        inference_api_key=os.environ.get("INFERENCE_API_KEY"),
         typesafe_api_key=os.environ.get("TYPESAFE_API_KEY"),
     )
     result = evaluate(settings, args.repeats, args.jev)

@@ -1,4 +1,4 @@
-> Historical snapshot: this guide describes the repository before M0. For current dependencies, versioned migrations, API retrieval and readiness checks, use [the development quickstart](docs/getting-started.md).
+> Historical snapshot: this guide describes the repository before M0. For current dependencies, versioned migrations, API retrieval and readiness checks, use [the development quickstart](../getting-started.md).
 
 # AI SRE Agent: Repository Guide
 

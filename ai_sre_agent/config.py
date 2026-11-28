@@ -27,15 +27,27 @@ class Settings(BaseModel):
     approver_token: SecretStr | None = None
     webhook_token: SecretStr | None = None
     execution_mode: Literal["fixture", "live"] = "fixture"
-    llm_provider: Literal["deterministic", "openai"] = "deterministic"
+    llm_provider: Literal["deterministic", "openai", "ollama", "vllm", "custom_endpoint"] = (
+        "deterministic"
+    )
+    inference_url: str | None = None
+    inference_api_key: SecretStr | None = None
+    provider_requests_per_minute: int = Field(default=30, ge=1, le=10000)
+    operator_accounts_file: str | None = None
     openai_api_key: SecretStr | None = None
     openai_model: str = "gpt-6.1-sol"
     prometheus_url: str = "http://localhost:9090"
+    prometheus_profile: Literal["synthetic", "otel_demo"] = "synthetic"
     loki_url: str = "http://localhost:3100"
     tempo_url: str | None = None
+    logs_backend: Literal["loki", "opensearch"] = "loki"
+    traces_backend: Literal["tempo", "jaeger"] = "tempo"
+    opensearch_url: str | None = None
+    jaeger_url: str | None = None
     github_repository: str | None = None
     github_token: SecretStr | None = None
     connector_timeout_seconds: int = Field(default=10, ge=1, le=30)
+    model_timeout_seconds: int = Field(default=60, ge=1, le=300)
     max_response_bytes: int = Field(default=65536, ge=1024, le=1048576)
     max_query_minutes: int = Field(default=15, ge=1, le=60)
     investigation_seconds: int = Field(default=120, ge=10, le=600)

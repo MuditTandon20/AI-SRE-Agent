@@ -11,6 +11,7 @@ from pathlib import Path
 import psycopg
 
 from ai_sre_agent.config import Settings
+from ai_sre_agent.console import effective_settings
 from ai_sre_agent.database import create_pool
 from ai_sre_agent.migrate import check_schema
 from ai_sre_agent.store import LeaseLost, Store
@@ -24,6 +25,14 @@ def run_once(store, settings, connectors=None):
     if not job:
         return False
     try:
+        config = job.get("analyst_config")
+        settings = (
+            settings.model_copy(
+                update={"llm_provider": config["provider"], "openai_model": config["model"]}
+            )
+            if config
+            else effective_settings(store.pool, settings)
+        )
         report = investigate(job, store, settings, connectors)
         store.finish(job, report, settings)
         logger.info("investigation_completed id=%s outcome=%s", job["id"], report.analysis.outcome)
@@ -71,6 +80,12 @@ def main():
                 str(time.time())
             )
             try:
+                with pool.connection() as conn:
+                    conn.execute(
+                        "INSERT INTO worker_heartbeats(worker_id) VALUES (%s) "
+                        "ON CONFLICT(worker_id) DO UPDATE SET seen_at=now()",
+                        (os.environ.get("HOSTNAME", "native-worker"),),
+                    )
                 processed = run_once(store, settings)
                 dispatch_once(store, settings)
             except psycopg.Error as exc:

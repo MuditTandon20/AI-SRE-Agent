@@ -1,8 +1,9 @@
 """Reviewed read-only connectors with fixed operations and bounded responses."""
 
 import json
+import re
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from importlib.resources import files
 from pathlib import Path
 from urllib.parse import quote
@@ -75,6 +76,16 @@ class Connectors:
         },
         "loki": {"version": "1", "permissions": ["logs:read"], "operations": ["service_logs"]},
         "tempo": {"version": "1", "permissions": ["traces:read"], "operations": ["service_traces"]},
+        "jaeger": {
+            "version": "1",
+            "permissions": ["traces:read"],
+            "operations": ["service_traces"],
+        },
+        "opensearch": {
+            "version": "1",
+            "permissions": ["logs:read:otel-logs-*"],
+            "operations": ["service_logs"],
+        },
         "github": {
             "version": "1",
             "permissions": ["contents:read"],
@@ -130,24 +141,39 @@ class Connectors:
         base = configured_url(self.settings.prometheus_url)
         service = json.dumps(incident["service"])
         query = f"sum by (code) (rate(demo_requests_total{{service={service}}}[1m]))"
-        now = utcnow()
-        data = self.http.json(
-            "GET",
-            base + "/api/v1/query_range",
-            params={
-                "query": query,
-                "start": (now - timedelta(minutes=self.settings.max_query_minutes)).timestamp(),
-                "end": now.timestamp(),
-                "step": 15,
-            },
-        )
-        if data.get("status") != "success":
-            raise ConnectorError("Prometheus query failed")
-        return [
-            self._evidence(
-                "prometheus", "metrics", query, incident, data.get("data", {}), base + "/graph"
+        if self.settings.prometheus_profile == "otel_demo":
+            query = (
+                "sum by (service_name, span_name, status_code) "
+                f"(rate(traces_span_metrics_calls_total{{service_name={service}}}[1m]))"
             )
-        ]
+        queries = [query]
+        if self.settings.prometheus_profile == "otel_demo":
+            queries.append(
+                "histogram_quantile(0.95, sum by (le, service_name, span_name) "
+                "(rate(traces_span_metrics_duration_milliseconds_bucket"
+                f"{{service_name={service}}}[1m])))"
+            )
+        now = utcnow()
+        evidence = []
+        for query in queries:
+            data = self.http.json(
+                "GET",
+                base + "/api/v1/query_range",
+                params={
+                    "query": query,
+                    "start": (now - timedelta(minutes=self.settings.max_query_minutes)).timestamp(),
+                    "end": now.timestamp(),
+                    "step": 15,
+                },
+            )
+            if data.get("status") != "success":
+                raise ConnectorError("Prometheus query failed")
+            evidence.append(
+                self._evidence(
+                    "prometheus", "metrics", query, incident, data.get("data", {}), base + "/graph"
+                )
+            )
+        return evidence
 
     def loki(self, incident):
         base = configured_url(self.settings.loki_url)
@@ -215,6 +241,130 @@ class Connectors:
             body = self.http.json("GET", trace_url, headers={"Accept": "application/json"})
             evidence.append(
                 self._evidence("tempo", "traces", "trace_id=" + trace_id, incident, body, trace_url)
+            )
+        return evidence
+
+    def jaeger(self, incident):
+        """Pinned demo Jaeger JSON query API; not a Tempo compatibility shim."""
+        base = configured_url(self.settings.jaeger_url)
+        now = utcnow()
+        params = {
+            "service": incident["service"],
+            "limit": 5,
+            "start": int(
+                (now - timedelta(minutes=self.settings.max_query_minutes)).timestamp() * 1e6
+            ),
+            "end": int(now.timestamp() * 1e6),
+        }
+        data = self.http.json("GET", base + "/api/traces", params=params)
+        if data.get("errors") or not isinstance(data.get("data"), list):
+            raise ConnectorError("Jaeger trace query failed or unsupported response schema")
+        evidence = []
+        for trace in data["data"][:5]:
+            trace_id = trace.get("traceID", "")
+            if not 16 <= len(trace_id) <= 32 or any(
+                c not in "0123456789abcdefABCDEF" for c in trace_id
+            ):
+                raise ConnectorError("Jaeger returned invalid trace identity")
+            processes = trace.get("processes", {})
+            if not any(p.get("serviceName") == incident["service"] for p in processes.values()):
+                raise ConnectorError("Jaeger trace does not contain requested service")
+            if not trace.get("spans"):
+                continue
+            matching = [
+                span
+                for span in trace["spans"]
+                if processes.get(span.get("processID"), {}).get("serviceName")
+                == incident["service"]
+            ]
+            if not matching:
+                continue
+            observed = datetime.fromtimestamp(
+                max(span["startTime"] for span in matching) / 1e6, timezone.utc
+            )
+            evidence.append(
+                self._evidence(
+                    "jaeger",
+                    "traces",
+                    json.dumps(params),
+                    incident,
+                    trace,
+                    base + "/api/traces/" + trace_id,
+                    observed=observed,
+                )
+            )
+        return evidence
+
+    def opensearch(self, incident):
+        """Fixed read-only search over the demo collector's SS4O log documents."""
+        base = configured_url(self.settings.opensearch_url)
+        now = utcnow()
+        body = {
+            "size": 30,
+            "timeout": f"{max(1, int(self.http.timeout))}s",
+            "sort": [{"@timestamp": "desc"}],
+            "query": {
+                "bool": {
+                    "filter": [
+                        {"term": {"resource.service.name.keyword": incident["service"]}},
+                        {
+                            "range": {
+                                "@timestamp": {
+                                    "gte": (
+                                        now - timedelta(minutes=self.settings.max_query_minutes)
+                                    ).isoformat(),
+                                    "lte": now.isoformat(),
+                                }
+                            }
+                        },
+                    ]
+                }
+            },
+        }
+        url = base + "/otel-logs-*/_search"
+        data = self.http.json(
+            "POST", url, body=body, params={"allow_partial_search_results": "false"}
+        )
+        if (
+            data.get("timed_out")
+            or data.get("error")
+            or data.get("_shards", {}).get("failed", 0)
+            or not isinstance(data.get("hits", {}).get("hits"), list)
+        ):
+            raise ConnectorError("OpenSearch query incomplete or unsupported response schema")
+        evidence = []
+        replay = data.get("lab_replay")
+        if replay:
+            body = {"original_query": replay["query"], "lab_replay": replay["note"]}
+        for hit in data["hits"]["hits"][:30]:
+            doc = hit.get("_source", {})
+            resource = doc.get("resource", {})
+            service = resource.get("service.name") or resource.get("service", {}).get("name")
+            if service != incident["service"]:
+                raise ConnectorError("OpenSearch log does not match requested service")
+            try:
+                timestamp = doc["@timestamp"].replace("Z", "+00:00")
+                # OTLP exports nanoseconds; Python 3.10 accepts only microseconds.
+                timestamp = re.sub(r"(\.\d{6})\d{1,3}(?=[+-]\d{2}:\d{2}$)", r"\1", timestamp)
+                observed = datetime.fromisoformat(timestamp)
+                if observed.tzinfo is None:
+                    raise ValueError("Missing timezone")
+            except (KeyError, TypeError, ValueError):
+                raise ConnectorError("OpenSearch log has invalid event time") from None
+            document_id = str(hit.get("_id", ""))
+            index = str(hit.get("_index", ""))
+            if not document_id or not index.startswith("otel-logs-"):
+                raise ConnectorError("OpenSearch returned invalid document identity")
+            evidence.append(
+                self._evidence(
+                    "opensearch:replay" if replay else "opensearch",
+                    "logs",
+                    json.dumps(body),
+                    incident,
+                    doc,
+                    base + "/" + quote(index, safe="") + "/_doc/" + quote(document_id, safe=""),
+                    observed=observed,
+                )
             )
         return evidence
 
@@ -307,6 +457,8 @@ class Connectors:
             "prometheus": (self.settings.prometheus_url, "/-/ready"),
             "loki": (self.settings.loki_url, "/ready"),
             "tempo": (self.settings.tempo_url, "/ready"),
+            "jaeger": (self.settings.jaeger_url, "/api/services"),
+            "opensearch": (self.settings.opensearch_url, "/_cluster/health"),
         }.get(name, (None, None))
         if base is None:
             raise ConnectorError("Connector not configured")

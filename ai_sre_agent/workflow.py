@@ -1,6 +1,7 @@
 """Bounded single-orchestrator graph with durable, fenced stage checkpoints."""
 
 import json
+import time
 from collections import defaultdict, deque
 from typing import TypedDict
 
@@ -10,9 +11,10 @@ from ai_sre_agent.connectors import ConnectorError, Connectors
 from ai_sre_agent.domain import Analysis, Evidence, Report, utcnow
 from ai_sre_agent.incidents import IncidentRepository
 from ai_sre_agent.providers import (
+    PROMPT_VERSION,
     JevDecisionAdapter,
-    OpenAIProvider,
     RuleDecisionAdapter,
+    analyst_provider,
     deterministic_analysis,
     insufficient,
 )
@@ -40,16 +42,45 @@ def investigate(job, store, settings, connectors=None):
     )
 
     def call(name, operation):
-        budget.remaining()
-        store.reserve(job, "tool", settings)
-        # A connector cannot receive a timeout longer than the investigation remainder.
-        connectors.http.timeout = min(settings.connector_timeout_seconds, budget.remaining())
+        started = utcnow()
+        timer = time.monotonic()
+        status, error_type, result = "success", None, []
         try:
+            budget.remaining()
+            store.reserve(job, "tool", settings)
+            # A connector cannot receive a timeout longer than the investigation remainder.
+            connectors.http.timeout = min(settings.connector_timeout_seconds, budget.remaining())
             result = operation()
             budget.remaining()
             return result, None
+        except BudgetExceeded:
+            status, error_type = "policy_denied", "BudgetExceeded"
+            raise
         except (ConnectorError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            status = (
+                "timed_out"
+                if "timeout" in str(exc).lower() or "deadline" in str(exc).lower()
+                else "failed"
+            )
+            error_type = type(exc).__name__
             return [], f"{name}: {type(exc).__name__}; evidence unavailable"
+        finally:
+            store.activity(
+                job,
+                "tool." + status,
+                {
+                    "actor": "investigation-worker",
+                    "tool": name,
+                    "status": status,
+                    "started_at": started.isoformat(),
+                    "finished_at": utcnow().isoformat(),
+                    "duration_ms": round((time.monotonic() - timer) * 1000),
+                    "attempt": job["attempt"],
+                    "error_class": error_type,
+                    "evidence_ids": [item.id for item in result],
+                    "response_bytes": sum(len(item.model_dump_json().encode()) for item in result),
+                },
+            )
 
     def collect(state):
         cached = store.load_checkpoint(job, "collect")
@@ -61,11 +92,15 @@ def investigate(job, store, settings, connectors=None):
             if job["mode"] == "fixture"
             else [
                 ("prometheus", lambda: connectors.prometheus(incident)),
-                ("loki", lambda: connectors.loki(incident)),
+                (
+                    settings.logs_backend,
+                    lambda: getattr(connectors, settings.logs_backend)(incident),
+                ),
             ]
         )
-        if job["mode"] == "live" and settings.tempo_url:
-            operations.append(("tempo", lambda: connectors.tempo(incident)))
+        trace_backend = settings.traces_backend
+        if job["mode"] == "live" and getattr(settings, trace_backend + "_url"):
+            operations.append((trace_backend, lambda: getattr(connectors, trace_backend)(incident)))
         if job["mode"] == "live" and settings.github_repository:
             operations.append(("github", lambda: connectors.github(incident)))
         if job["mode"] == "live" and settings.kubernetes_url:
@@ -101,6 +136,10 @@ def investigate(job, store, settings, connectors=None):
             if error:
                 limitations.append(error)
             evidence.extend(items)
+            if any(item.source == "opensearch:replay" for item in items):
+                limitations.append(
+                    "Logs replay an earlier observed window in an isolated conflict test; timing differs from current metrics/traces"
+                )
         # Bound total context, preserving an explicit truncation limitation.
         groups = defaultdict(deque)
         for item in evidence:
@@ -142,11 +181,14 @@ def investigate(job, store, settings, connectors=None):
         evidence = [Evidence.model_validate(x) for x in state["evidence"]]
         limitations = list(state["limitations"])
         usage = {}
-        if settings.llm_provider == "openai":
+        model_started = time.monotonic()
+        model_status, model_error = "success", None
+        if settings.llm_provider != "deterministic":
             try:
                 budget.remaining()
                 store.reserve(job, "model", settings)
-                analysis, usage = OpenAIProvider(settings, connectors.http).analyze(
+                connectors.http.timeout = min(settings.model_timeout_seconds, budget.remaining())
+                analysis, usage = analyst_provider(settings, connectors.http).analyze(
                     incident, evidence
                 )
                 budget.remaining()
@@ -159,10 +201,12 @@ def investigate(job, store, settings, connectors=None):
                 if any(
                     not set(h.supporting_evidence + h.contradicting_evidence) <= ids
                     or not set(h.supporting_evidence) & operational_ids
+                    or set(h.supporting_evidence) & set(h.contradicting_evidence)
                     for h in analysis.hypotheses
                 ):
                     raise ValueError("Unknown evidence citations")
             except (ConnectorError, ValueError, BudgetExceeded) as exc:
+                model_status, model_error = "failed", type(exc).__name__
                 analysis = insufficient(
                     "Model analysis could not be validated; engineer review required"
                 )
@@ -170,10 +214,26 @@ def investigate(job, store, settings, connectors=None):
         else:
             analysis = deterministic_analysis(evidence)
             limitations.append("Deterministic signature baseline; no LLM reasoning was performed")
+        store.activity(
+            job,
+            "model." + model_status,
+            {
+                "actor": "investigation-worker",
+                "provider": settings.llm_provider,
+                "status": model_status,
+                "error_class": model_error,
+                "duration_ms": round((time.monotonic() - model_started) * 1000),
+                "outcome": analysis.outcome,
+            },
+        )
         if settings.decision_provider != "disabled":
             try:
                 if settings.decision_provider == "jev":
-                    store.reserve(job, "model", settings)
+                    budget.remaining()
+                    store.reserve(job, "model", settings, provider="jev")
+                    connectors.http.timeout = min(
+                        settings.model_timeout_seconds, budget.remaining()
+                    )
                 adapter = (
                     JevDecisionAdapter(settings, connectors.http)
                     if settings.decision_provider == "jev"
@@ -187,6 +247,7 @@ def investigate(job, store, settings, connectors=None):
                         "evidence": [x.model_dump(mode="json") for x in evidence],
                     },
                 )
+                budget.remaining()
                 usage["decision"] = decision
                 if decision["choice"] == "insufficient":
                     analysis = insufficient(
@@ -199,7 +260,7 @@ def investigate(job, store, settings, connectors=None):
             "provider_usage": usage,
             "limitations": limitations,
             "provider": settings.llm_provider,
-            "model": settings.openai_model if settings.llm_provider == "openai" else None,
+            "model": settings.openai_model if settings.llm_provider != "deterministic" else None,
         }
         store.checkpoint(job, "analyze", result)
         return result
@@ -232,6 +293,7 @@ def investigate(job, store, settings, connectors=None):
             },
             provider=state.get("provider", settings.llm_provider),
             model=state.get("model"),
+            prompt_version=PROMPT_VERSION if settings.llm_provider != "deterministic" else "1",
         )
         # Assert all report renderings remain within the configured report budget.
         if len(json.dumps(result.model_dump(mode="json"))) > settings.max_response_bytes * 2:

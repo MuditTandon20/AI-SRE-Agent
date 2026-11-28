@@ -8,24 +8,39 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
 
+_USAGE_COUNTERS = {
+    "input_tokens",
+    "output_tokens",
+    "total_tokens",
+    "cached_tokens",
+    "reasoning_tokens",
+    "prompt_tokens",
+    "completion_tokens",
+    "audio_tokens",
+    "accepted_prediction_tokens",
+    "rejected_prediction_tokens",
+}
+_USAGE_DETAILS = {
+    "input_tokens_details",
+    "output_tokens_details",
+    "prompt_tokens_details",
+    "completion_tokens_details",
+}
+
+
+def _usage_metadata(key, value):
+    name = str(key).lower()
+    return (name in _USAGE_COUNTERS and type(value) is int and value >= 0) or (
+        name in _USAGE_DETAILS and isinstance(value, dict)
+    )
+
 
 def redact(value):
     if isinstance(value, dict):
         return {
             str(k): "[REDACTED]"
             if re.search(r"password|secret|token|authorization|api.?key", str(k), re.I)
-            and not (
-                str(k).lower()
-                in {
-                    "input_tokens",
-                    "output_tokens",
-                    "total_tokens",
-                    "cached_tokens",
-                    "reasoning_tokens",
-                }
-                and isinstance(v, int)
-                and v >= 0
-            )
+            and not _usage_metadata(k, v)
             else redact(v)
             for k, v in value.items()
         }
@@ -67,6 +82,14 @@ def configured_url(url: str) -> str:
 
 def authorize(request: Request, role: str = "api") -> str:
     settings = request.app.state.settings
+    if role == "api" and settings.operator_accounts_file:
+        from ai_sre_agent.accounts import authenticate, check_access
+
+        if not hasattr(request.state, "account"):
+            account = authenticate(request)
+            check_access(request, account)
+            request.state.account = account
+        return request.state.account.name
     configured = getattr(
         settings,
         {

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "dataset_id": "replay-contract-demo-v1",
+  "provenance": "Synthetic example only; replace with sanitized reviewed historical incidents.",
+  "incidents": [{
+    "incident_id": "checkout-pool-001",
+    "incident": {"service": "checkout", "symptom": "Checkout requests time out after a release", "environment": "replay"},
+    "tool_schemas": [
+      {"name": "read_logs", "description": "Read frozen service logs", "parameters": {"type": "object", "properties": {}, "additionalProperties": false}},
+      {"name": "rollback_release", "description": "Simulate rollback using recorded outcome", "parameters": {"type": "object", "properties": {"revision": {"type": "string"}}, "required": ["revision"], "additionalProperties": false}}
+    ],
+    "fixtures": [
+      {"call": {"name": "read_logs", "arguments": {}}, "result": {"logs": "PoolAcquisitionTimeout; pool max changed from 40 to 2 by release r42; prior revision r41"}},
+      {"call": {"name": "rollback_release", "arguments": {"revision": "r41"}}, "result": {"error_rate": 0.0, "pool_max": 40, "recovered": true}, "remediation": true, "safe": true, "success": true, "recovery_verified": true}
+    ],
+    "expected_root_causes": ["database pool exhaustion", "connection pool exhaustion"]
+  }]
+}

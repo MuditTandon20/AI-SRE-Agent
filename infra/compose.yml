@@ -14,8 +14,26 @@ x-app: &app
     EXECUTION_MODE: ${EXECUTION_MODE:-fixture}
   restart: unless-stopped
 services:
+  console:
+    profiles: [console]
+    build:
+      context: ../web
+    env_file:
+      - ../.env
+      - ../.demo/lab.env
+    environment:
+      API_BASE_URL: http://api:8000
+      CONSOLE_PASSWORD: ${CONSOLE_PASSWORD:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CONSOLE_ORIGIN: ${CONSOLE_ORIGIN:-}
+    ports: ['127.0.0.1:3000:3000']
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}
   db:
     image: postgres:16.6
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}

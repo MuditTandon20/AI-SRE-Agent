@@ -20,7 +20,7 @@ spec:
           command: [python, -m, ai_sre_agent.worker]
           envFrom:
             - configMapRef: {name: ai-sre-config}
-            - secretRef: {name: ai-sre-secrets}
+            - secretRef: {name: ai-sre-worker-secrets}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           resources:
             requests: {cpu: 100m, memory: 256Mi}

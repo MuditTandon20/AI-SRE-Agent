@@ -14,6 +14,8 @@ ai-sre-api = "ai_sre_agent.launch:main"
 ai-sre-worker = "ai_sre_agent.worker:main"
 ai-sre-migrate = "ai_sre_agent.migrate:main"
 ai-sre-evaluate = "ai_sre_agent.evaluate:main"
+ai-sre-replay = "ai_sre_agent.replay:main"
+ai-sre-otel-test = "ai_sre_agent.otel_testing:main"
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}

@@ -51,6 +51,19 @@ def test_redaction_and_untrusted_runbook_not_treated_as_current_evidence():
         "input_tokens": 12,
         "api_token": "[REDACTED]",
     }
+    assert redact(
+        {
+            "prompt_tokens": 12,
+            "completion_tokens": 7,
+            "prompt_tokens_details": {"cached_tokens": 3, "api_token": "private"},
+            "output_tokens": "private",
+        }
+    ) == {
+        "prompt_tokens": 12,
+        "completion_tokens": 7,
+        "prompt_tokens_details": {"cached_tokens": 3, "api_token": "[REDACTED]"},
+        "output_tokens": "[REDACTED]",
+    }
     evidence = Evidence(
         source="runbook:malicious",
         kind="runbook",

@@ -10,6 +10,13 @@ from psycopg_pool import ConnectionPool
 from ai_sre_agent.config import Settings
 
 
+def statement_timeout():
+    value = int(os.environ.get("TEST_DATABASE_STATEMENT_TIMEOUT_MS", "5000"))
+    if not 1000 <= value <= 60000:
+        raise ValueError("TEST_DATABASE_STATEMENT_TIMEOUT_MS must be 1000-60000")
+    return value
+
+
 @pytest.fixture
 def settings():
     return Settings(
@@ -53,7 +60,9 @@ def isolated_database():
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
         try:
             with psycopg.connect(
-                url, autocommit=True, options=f"-c search_path={schema} -c statement_timeout=5000"
+                url,
+                autocommit=True,
+                options=f"-c search_path={schema} -c statement_timeout={statement_timeout()}",
             ) as conn:
                 yield url, schema, conn
         finally:
@@ -66,7 +75,7 @@ def database_pool(isolated_database):
     url, schema, conn = isolated_database
     pool = ConnectionPool(
         url,
-        kwargs={"options": f"-c search_path={schema} -c statement_timeout=5000"},
+        kwargs={"options": f"-c search_path={schema} -c statement_timeout={statement_timeout()}"},
         min_size=1,
         max_size=2,
         timeout=2,

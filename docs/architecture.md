@@ -1,5 +1,68 @@
 # Architecture and integration contracts
 
+For a guided explanation of every layer and the file reading order, use the [Hinglish codebase walkthrough](codebase-walkthrough.md).
+
+## Processes and trust boundaries
+
+```mermaid
+flowchart TB
+    subgraph Browser[Engineer browser]
+        UI[React console; signed HTTP-only session]
+    end
+    subgraph Investigator[Self-hosted investigator]
+        Proxy[Next.js server: session + origin + path allowlist]
+        API[FastAPI: identity + role + scope]
+        DB[(PostgreSQL: incidents / queue / checkpoints / reports / outbox)]
+        Worker[Worker: collect -> analyze -> report]
+        Checks[Schema / citation / budget validation]
+    end
+    subgraph Evidence[Operator-configured read sources]
+        Metrics[Prometheus]
+        Logs[Loki or OpenSearch]
+        Traces[Tempo or Jaeger]
+        Context[Runbooks / history / GitHub / Kubernetes]
+    end
+    subgraph Inference[Selected inference boundary]
+        Local[Deterministic baseline or local compatible model]
+        External[Optional external OpenAI / Jev]
+    end
+    UI --> Proxy --> API --> DB
+    Alerts[Alertmanager with separate webhook token] --> API
+    DB -->|Lease and fencing token| Worker
+    Metrics & Logs & Traces & Context -->|Bounded evidence reads| Worker
+    Worker -->|Redacted data; no executable tools| Local & External
+    Local & External --> Checks --> DB
+    DB --> Dispatcher[Optional outbox dispatcher]
+    API --> Proposal[Immutable local-demo proposal]
+    Approver[Independent approver] -->|Approve exact digest| Proposal
+    Proposal --> Executor[Separate credentialed executor]
+    Executor --> Demo[Allowlisted demo reset only]
+```
+
+The local inference endpoint is operator-configured. Selecting `custom_endpoint` does not establish that the destination is physically local or private; the installation owner controls data egress. The model has no database/executor credentials, no arbitrary query destination and no shell capability in the investigation workflow. The historical replay CLI separately runs trusted operator-configured adapter commands; incident input cannot choose those commands.
+
+## Data model and lifecycles
+
+```mermaid
+erDiagram
+    incidents ||--o{ alert_occurrences : receives
+    incidents ||--o{ investigations : investigates
+    investigations ||--o{ workflow_checkpoints : resumes
+    investigations ||--o{ evidence : collects
+    investigations ||--o| reports : produces
+    incidents ||--o{ timeline_events : records
+    reports ||--o{ notification_outbox : queues
+    investigations ||--o{ investigation_reviews : reviewed
+    incidents ||--o{ historical_documents : archived
+    incidents ||--o{ remediation_proposals : proposes
+```
+
+Operational incident state is `open -> acknowledged -> resolved`, changed by an engineer. Investigation state is `queued -> running -> completed/failed/cancelled`, with eligible failures/reclaimed leases returning to execution. A completed report does not resolve the operational incident. Provider/model selection is snapshotted at enqueue so later console activation does not silently change an accepted run.
+
+Current graph topology is `START -> collect -> analyze -> report -> END`. The application-owned collect/analyze checkpoints live in PostgreSQL. Dynamic query planning, multiple specialist agents and an additional evidence-collection loop are not implemented by this graph.
+
+`MODEL_TIMEOUT_SECONDS` independently bounds model/decision HTTP requests and is clamped to the remaining investigation/diagnostic budget. Telemetry reads retain `CONNECTOR_TIMEOUT_SECONDS`. These are application/network bounds, not a hard operating-system preemption guarantee. Interrupted external calls can still incur provider work or billing.
+
 The API accepts incidents and grouped Alertmanager events. PostgreSQL persists accepted work transactionally. Separate workers claim investigations with `FOR UPDATE SKIP LOCKED`, bounded leases and attempt tokens. Every checkpoint/report write checks the current token, status and lease while holding the investigation row lock. Cancellation invalidates the token. Calls are reserved in persisted budgets before requests, so a worker crash cannot reset call counts.
 
 One LangGraph graph performs collection, analysis and reporting. Application-owned PostgreSQL stage checkpoints let retries reuse completed collection/analysis and enforce the same lease boundary as report persistence. This is stage recovery, not arbitrary mid-request resumption. Calls interrupted before their checkpoint can be repeated within the persisted budget. A process crash never guarantees exactly-once provider billing.
@@ -40,7 +103,9 @@ External notification delivery is at-least-once in crash/timeout windows; Slack 
 
 Remediation is disabled by default. A separate executor supports only `reset_demo` for `demo-service/local`. A proposal is immutable and digested, expires, and includes an exact expected scenario. An independent approver token approves that digest. The executor reads persisted approval, checks expiry/digest/action/target/precondition, claims execution, resets the configured local lab, and verifies healthy state. Completed requests return the recorded result. An ambiguous `executing` state after a crash requires manual reconciliation; it is never blindly retried. Resetting a failed demo to healthy is the only supported effect; arbitrary shell, rollback of production changes, and production actions are absent.
 
-Static tokens represent installation roles, not named user identity or enterprise RBAC. Production approval identity and stronger database-role separation require further design and verification.
+Shared static tokens represent installation roles. Optional named operator accounts add viewer/operator/admin permissions with service/environment grants and signed console sessions; approver and delivery identities still use separate static roles. See [free local setup](free-local-setup.md). Database grant templates separate API, worker and executor capabilities from migration ownership. Enterprise SSO, named production approval identity and production acceptance still require further design and verification.
+
+Approval endpoints use the API database role, which can modify approval records. Separate executor credentials constrain the investigation/model path but do not protect approval integrity against a compromised API database credential or schema owner. Stronger production approval storage/isolation is outside the supported demo-only executor boundary.
 
 ## Upstream references
 

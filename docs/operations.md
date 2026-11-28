@@ -2,7 +2,7 @@
 
 ## Recovery and scaling
 
-Workers use database row locks, leases and attempt tokens. Start additional worker replicas only after load testing your PostgreSQL pool capacity and provider limits. Each process has a maximum pool size of five; configure replica counts accordingly. Queue backpressure is bounded by `QUEUE_LIMIT`; provider requests remain bounded by per-investigation budgets. Global provider rate limits across installations are not implemented.
+Workers use database row locks, leases and attempt tokens. Start additional worker replicas only after load testing your PostgreSQL pool capacity and provider limits. Each process has a maximum pool size of five; configure replica counts accordingly. Queue backpressure is bounded by `QUEUE_LIMIT`; provider requests have per-investigation budgets and database-backed request admission shared by workers and API diagnostics (`PROVIDER_REQUESTS_PER_MINUTE`). Independent installations and standalone evaluation commands do not share that cap. Token-per-minute scheduling and global concurrent-request control remain additional work.
 
 Check `/investigations/{id}` for state/attempt/error and `/incidents/{id}/timeline` for sanitized events. A cancelled or superseded worker cannot commit checkpoints/reports. Expired jobs can be reclaimed up to `MAX_JOB_ATTEMPTS`. Stage recovery reuses persisted collection/analysis. If the original investigation deadline has passed, start a new investigation rather than resetting its budget silently.
 
@@ -34,7 +34,7 @@ If execution was interrupted and the state is `executing`, inspect the demo's ac
 
 `infra/kubernetes/` provides API/worker deployments, config, migration job, service, network policy and an example read-only connector Role. These are templates, not an already deployed or certified production installation.
 
-Before applying: build/publish an image to your own registry, pin the reviewed digest, supply an external PostgreSQL database, replace backend hostnames, provide a private `ai-sre-secrets` Secret with database/API/webhook credentials, and configure database TLS roots. The secret is deliberately absent from version control. Use separate database roles for migrations and runtime as you harden the installation; the templates share a secret name for initial review and do not establish that separation automatically.
+Before applying: build/publish an image to your own registry, pin the reviewed digest, supply an external PostgreSQL database, replace backend hostnames, provide separate private `ai-sre-api-secrets`, `ai-sre-worker-secrets` and `ai-sre-migration-secrets`, and configure database TLS roots. Secrets are deliberately absent from version control. Apply reviewed grants from `infra/postgres/runtime-grants.sql` after migrations and assign distinct runtime logins; separate Secret names do not by themselves establish distinct database permissions. See [free local setup](free-local-setup.md) for named operator accounts and consistent backup/restore rehearsal.
 
 Apply namespace/config/secrets, run and wait for the migration job, then apply API/worker/service/network resources. A new migration release needs a uniquely named job or an explicitly managed replacement. Configure ingress authentication/TLS and endpoint-specific network destinations for your cluster; the sample network policy restricts ports but still needs destination review. Pods do not mount service-account tokens automatically. Resource values are starting limits, not measured production sizing.
 

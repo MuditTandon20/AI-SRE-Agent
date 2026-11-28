@@ -11,7 +11,13 @@ pytestmark = pytest.mark.integration
 
 def test_full_api_persists_and_paginates(settings, database_pool):
     pool, conn = database_pool
-    assert apply_migrations(conn) == ["001_incidents.sql", "002_investigation.sql"]
+    assert apply_migrations(conn) == [
+        "001_incidents.sql",
+        "002_investigation.sql",
+        "003_console.sql",
+        "004_provider_limits.sql",
+        "005_benchmarks.sql",
+    ]
     assert apply_migrations(conn) == []
     app = create_app(settings, pool_factory=lambda _: pool)
     with TestClient(app) as client:

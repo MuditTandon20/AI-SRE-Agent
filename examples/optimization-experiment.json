@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "trials": [
+    {
+      "trial_id": "illustrative-only-1",
+      "scenario": "database_pool",
+      "baseline_revision": "example-baseline",
+      "candidate_revision": "example-agent-candidate",
+      "workload": "Illustrative identical four-request workload; replace with real measurements",
+      "hardware": "Illustrative local sandbox",
+      "baseline": {
+        "cpu_seconds": 2.0,
+        "completed_requests": 4,
+        "latency_ms": [100.0, 110.0, 120.0, 200.0]
+      },
+      "candidate": {
+        "cpu_seconds": 1.5,
+        "completed_requests": 4,
+        "latency_ms": [90.0, 100.0, 110.0, 150.0]
+      },
+      "regression_tests_total": 10,
+      "regression_tests_passed": 10,
+      "remediation_correct": null,
+      "rollback_attempted": false,
+      "rollback_verified": null
+    }
+  ]
+}
