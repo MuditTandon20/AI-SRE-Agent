@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -20,6 +21,7 @@ from prometheus_client import (
 )
 from psycopg_pool import PoolClosed, PoolTimeout
 
+from ai_sre_agent.accounts import scope_conditions
 from ai_sre_agent.config import Settings
 from ai_sre_agent.console import router as console_router
 from ai_sre_agent.database import create_pool
@@ -222,8 +224,9 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
         raise RuntimeError("Something went wrong")
 
     @app.get("/slow")
-    def slow():
-        time.sleep(5)
+    async def slow():
+        # Async sleep: concurrent calls must not exhaust the shared sync-endpoint threadpool.
+        await asyncio.sleep(5)
         return {"status": "finally done"}
 
     @app.get("/metrics", include_in_schema=False)
@@ -241,24 +244,8 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
         limit: Annotated[int, Query(ge=1, le=100)] = 20,
         offset: Annotated[int, Query(ge=0, le=1000000)] = 0,
     ):
-        from psycopg.rows import dict_row
-
-        from ai_sre_agent.accounts import scope_conditions
-
         clauses, params = scope_conditions(request)
-        if clauses:
-            with (
-                request.app.state.pool.connection() as conn,
-                conn.cursor(row_factory=dict_row) as cur,
-            ):
-                items = cur.execute(
-                    "SELECT * FROM incidents WHERE "
-                    + " AND ".join(clauses)
-                    + " ORDER BY id DESC LIMIT %s OFFSET %s",
-                    (*params, limit, offset),
-                ).fetchall()
-        else:
-            items = repository.list(limit, offset)
+        items = repository.list(limit, offset, clauses, params)
         return {"items": items, "limit": limit, "offset": offset}
 
     @app.get("/incidents/{incident_id}", response_model=Incident)

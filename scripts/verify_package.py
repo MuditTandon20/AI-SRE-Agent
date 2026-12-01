@@ -11,7 +11,7 @@ def main():
     with ZipFile(wheel) as archive:
         names = archive.namelist()
         assert "ai_sre_agent/migrations/002_investigation.sql" in names
-        assert "ai_sre_agent/migrations/005_benchmarks.sql" in names
+        assert "ai_sre_agent/migrations/006_retention_and_indexes.sql" in names
         assert "ai_sre_agent/runbooks/database.md" in names
         assert "ai_sre_agent/launch.py" in names
         assert any(name.endswith("entry_points.txt") for name in names)

@@ -1,5 +1,6 @@
 """Transactional application state, PostgreSQL queue, checkpoints and audit trail."""
 
+import re
 from datetime import timedelta
 from uuid import uuid4
 
@@ -7,7 +8,9 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from ai_sre_agent.domain import utcnow
+from ai_sre_agent.incidents import SCOPE_PATTERN
 from ai_sre_agent.safety import digest, redact
+from ai_sre_agent.scenarios import scenario_names
 
 
 class QueueFull(RuntimeError):
@@ -72,6 +75,13 @@ class Store:
             for alert in alerts:
                 service = alert.labels.get("service", "demo-service")
                 environment = alert.labels.get("environment", "local")
+                # Labels reach scoped access checks and connector queries; reject bad ones.
+                if not (
+                    re.fullmatch(SCOPE_PATTERN, service)
+                    and re.fullmatch(SCOPE_PATTERN, environment)
+                ):
+                    result.append({"ignored": "invalid service/environment label"})
+                    continue
                 occurrence = digest(
                     {
                         "source": "alertmanager",
@@ -125,11 +135,14 @@ class Store:
                     (occurrence, incident_id, alert.fingerprint, alert.startsAt),
                 )
                 self.event(cur, incident_id, "alert.firing", {"fingerprint": alert.fingerprint})
+                scenario = alert.labels.get("scenario")
                 investigation = self._enqueue(
                     cur,
                     incident_id,
                     settings,
-                    alert.labels.get("scenario") if settings.execution_mode == "fixture" else None,
+                    scenario
+                    if settings.execution_mode == "fixture" and scenario in scenario_names()
+                    else None,
                 )
                 result.append(
                     {
@@ -143,11 +156,21 @@ class Store:
     def claim(self, settings):
         token = uuid4()
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(
-                "UPDATE investigations SET status='failed',error='attempts_exhausted',finished_at=now() "
-                "WHERE status='running' AND lease_until<now() AND attempt >= %s",
+            exhausted = cur.execute(
+                "UPDATE investigations SET status='failed',error='attempts_exhausted',finished_at=now(),"
+                "lease_token=NULL,lease_until=NULL "
+                "WHERE status='running' AND lease_until<now() AND attempt >= %s "
+                "RETURNING id,incident_id",
                 (settings.max_job_attempts,),
-            )
+            ).fetchall()
+            for job in exhausted:
+                self.event(
+                    cur,
+                    job["incident_id"],
+                    "investigation.failed",
+                    {"error": "attempts_exhausted"},
+                    job["id"],
+                )
             row = cur.execute(
                 "WITH candidate AS (SELECT id FROM investigations WHERE "
                 "((status='queued' AND next_attempt<=now()) OR (status='running' AND lease_until<now())) "

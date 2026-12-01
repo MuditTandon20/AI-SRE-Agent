@@ -6,11 +6,14 @@ import hashlib
 import json
 import re
 import secrets
+import threading
 from pathlib import Path
 from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from ai_sre_agent.safety import write_private_text
 
 
 class Account(BaseModel):
@@ -38,15 +41,31 @@ class Account(BaseModel):
         )
 
 
+_cache: dict = {}
+_cache_lock = threading.Lock()
+
+
+def load_accounts(path) -> list[Account]:
+    """Parse once per file version; edits (e.g. disabling an account) apply on the next request."""
+    stat = Path(path).stat()
+    version = (str(path), stat.st_mtime_ns, stat.st_size)
+    with _cache_lock:
+        if _cache.get("version") == version:
+            return _cache["accounts"]
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    accounts = [Account.model_validate(x) for x in raw]
+    if len({a.name for a in accounts}) != len(accounts):
+        raise ValueError("Duplicate identities")
+    if len({a.token_sha256 for a in accounts}) != len(accounts):
+        raise ValueError("Duplicate credentials")
+    with _cache_lock:
+        _cache.update(version=version, accounts=accounts)
+    return accounts
+
+
 def authenticate(request):
-    path = request.app.state.settings.operator_accounts_file
     try:
-        raw = json.loads(Path(path).read_text(encoding="utf-8"))
-        accounts = [Account.model_validate(x) for x in raw]
-        if len({a.name for a in accounts}) != len(accounts):
-            raise ValueError("Duplicate identities")
-        if len({a.token_sha256 for a in accounts}) != len(accounts):
-            raise ValueError("Duplicate credentials")
+        accounts = load_accounts(request.app.state.settings.operator_accounts_file)
     except (OSError, ValueError, TypeError):
         raise HTTPException(503, "Operator accounts configuration is invalid") from None
     supplied = request.headers.get("authorization", "")
@@ -175,9 +194,7 @@ def main():
     ):
         rows = json.loads(path.read_text()) if path.exists() else []
         rows = [x for x in rows if x["name"] != args.name] + [item]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(rows, indent=2), encoding="utf-8")
-        path.chmod(0o600)
+        write_private_text(path, json.dumps(rows, indent=2))
     print(
         "Account provisioned. Mount accounts on the API and console-users on the console; keep both private."
     )

@@ -14,6 +14,8 @@ from ai_sre_agent.domain import Evidence, utcnow
 from ai_sre_agent.safety import configured_url, redact
 from ai_sre_agent.scenarios import scenario_signal
 
+KUBERNETES_LABEL_VALUE = re.compile(r"[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?")
+
 
 class ConnectorError(RuntimeError):
     pass
@@ -58,7 +60,11 @@ class BoundedHTTP:
                     for line in result.decode().splitlines()
                     if line.startswith("data:")
                 ]
-                matching = [event for event in events if event.get("id") == (body or {}).get("id")]
+                matching = [
+                    event
+                    for event in events
+                    if isinstance(event, dict) and event.get("id") == (body or {}).get("id")
+                ]
                 if not matching:
                     raise ConnectorError("MCP returned no matching response")
                 return matching[-1]
@@ -206,8 +212,6 @@ class Connectors:
         result = []
         for stream in rows[:20]:
             for stamp, line in stream.get("values", [])[:100]:
-                from datetime import datetime, timezone
-
                 observed = datetime.fromtimestamp(int(stamp) / 1e9, timezone.utc)
                 result.append(self._evidence("loki", "logs", query, incident, line, base, observed))
                 if len(result) >= 100:
@@ -411,6 +415,9 @@ class Connectors:
             transport=self.http.transport,
             verify=self.settings.kubernetes_ca_file or True,
         )
+        # Only a valid Kubernetes label value may reach the selector (no ",", "!" or "=").
+        if not KUBERNETES_LABEL_VALUE.fullmatch(incident["service"]):
+            raise ConnectorError("Service is not a valid Kubernetes label value")
         query = "app=" + incident["service"]
         data = client.json(
             "GET",

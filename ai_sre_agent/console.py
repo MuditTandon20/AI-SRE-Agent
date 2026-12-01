@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ai_sre_agent.connectors import ConnectorError, Connectors
 from ai_sre_agent.domain import Report, utcnow
+from ai_sre_agent.incidents import SCOPE_PATTERN
 from ai_sre_agent.providers import CompatibleProvider, OpenAIProvider, deterministic_analysis
 from ai_sre_agent.safety import Budget, BudgetExceeded, authorize, redact
 from ai_sre_agent.store import QueueFull, Store
@@ -433,8 +434,8 @@ def services(request: Request):
 
 
 class ConnectorTest(BaseModel):
-    service: str = Field(default="demo-service", pattern=r"^[a-zA-Z0-9_.:-]{1,100}$")
-    environment: str = Field(default="local", pattern=r"^[a-zA-Z0-9_.:-]{1,100}$")
+    service: str = Field(default="demo-service", pattern=SCOPE_PATTERN)
+    environment: str = Field(default="local", pattern=SCOPE_PATTERN)
 
 
 @router.post("/console/connectors/{name}/test")

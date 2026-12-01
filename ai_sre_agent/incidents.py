@@ -5,6 +5,9 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field
 
+# Service/environment identifiers shared by API input, alert ingestion and scoped access.
+SCOPE_PATTERN = r"^[a-zA-Z0-9_.:-]{1,100}$"
+
 
 class Severity(str, Enum):
     SEV1 = "SEV1"
@@ -19,8 +22,8 @@ class IncidentCreate(BaseModel):
     path: str = Field(min_length=1, max_length=2048)
     symptom: str = Field(min_length=1, max_length=10000)
     severity: Severity
-    service: str = Field(default="demo-service", pattern=r"^[a-zA-Z0-9_.:-]{1,100}$")
-    environment: str = Field(default="local", pattern=r"^[a-zA-Z0-9_.:-]{1,100}$")
+    service: str = Field(default="demo-service", pattern=SCOPE_PATTERN)
+    environment: str = Field(default="local", pattern=SCOPE_PATTERN)
 
 
 class IncidentCreated(BaseModel):
@@ -71,10 +74,12 @@ class IncidentRepository:
                 (incident_id,),
             ).fetchone()
 
-    def list(self, limit: int, offset: int) -> list[dict]:
+    def list(self, limit: int, offset: int, clauses=(), params=()) -> list[dict]:
+        """clauses/params come from accounts.scope_conditions (fixed SQL, bound values)."""
+        where = "WHERE " + " AND ".join(clauses) + " " if clauses else ""
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
             return cur.execute(
                 "SELECT id, title, path, symptom, severity, status, detected_at, service, environment "
-                "FROM incidents ORDER BY id DESC LIMIT %s OFFSET %s",
-                (limit, offset),
+                f"FROM incidents {where}ORDER BY id DESC LIMIT %s OFFSET %s",
+                (*params, limit, offset),
             ).fetchall()

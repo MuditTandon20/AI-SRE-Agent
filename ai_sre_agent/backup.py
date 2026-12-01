@@ -119,8 +119,8 @@ def rehearse(settings, container, dump_path):
             "source_modified": False,
         }
     finally:
-        if created:
-            assert target.startswith("ai_sre_restore_") and len(target) == 47
+        # Explicit guard (not assert, which `python -O` strips) before a destructive DROP.
+        if created and target.startswith("ai_sre_restore_") and len(target) == 47:
             with psycopg.connect(**source, autocommit=True) as admin:
                 admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(target)))
 
