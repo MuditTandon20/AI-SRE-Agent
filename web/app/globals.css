@@ -1198,3 +1198,28 @@ pre {
     scroll-behavior: auto !important;
   }
 }
+.answer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.answer .right {
+  color: var(--green);
+}
+.answer .wrong {
+  color: var(--red);
+}
+.demobanner {
+  margin: 0;
+  padding: 9px 24px;
+  background: #e8f0fb;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.agentstep {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.agentstep p {
+  margin: 2px 0 0;
+}

@@ -11,6 +11,8 @@ from urllib.parse import quote
 import httpx
 
 from ai_sre_agent.domain import Evidence, utcnow
+from ai_sre_agent.fixture_evidence import TOOLS as FIXTURE_TOOLS
+from ai_sre_agent.fixture_evidence import observation
 from ai_sre_agent.safety import configured_url, redact
 from ai_sre_agent.scenarios import scenario_signal
 
@@ -139,6 +141,19 @@ class Connectors:
                 query="synthetic scenario replay",
                 resource=incident["service"],
                 content=signal,
+                synthetic=True,
+            )
+        ]
+
+    def fixture_tool(self, incident, scenario, tool):
+        return [
+            Evidence(
+                source="fixture:" + tool,
+                kind=FIXTURE_TOOLS[tool],
+                observed_at=utcnow(),
+                query="synthetic scenario replay",
+                resource=incident["service"],
+                content=observation(scenario or "ambiguous", tool),
                 synthetic=True,
             )
         ]

@@ -1,0 +1,24 @@
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 10s
+			idle 2m
+		}
+	}
+}
+
+# Caddy obtains and renews the HTTPS certificate for this name automatically.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	request_body {
+		max_size 16KB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+		-Via
+	}
+	# Replaces any X-Forwarded-For sent by the visitor; the console rate limit relies on it.
+	reverse_proxy console:3000
+}

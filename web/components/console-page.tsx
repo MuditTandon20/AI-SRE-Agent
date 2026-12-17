@@ -18,7 +18,27 @@ import {
 } from "./operations";
 import { Head } from "./shared";
 import { Benchmarks, Dependencies } from "./analysis";
+import { AnalystComparison } from "./comparison";
+import { useDemoMode } from "./demo-mode";
+
+const demoPages = [
+  "comparison",
+  "overview",
+  "incidents",
+  "investigations",
+  "runbooks",
+];
 export function ConsolePage({ path }: { path: string[] }) {
+  const demo = useDemoMode();
+  if (demo && !demoPages.includes(path[0]))
+    return (
+      <Head
+        eyebrow="Public demo"
+        title="Not part of the public demo"
+        description="Choose a page from the navigation."
+      />
+    );
+  if (path[0] === "comparison") return <AnalystComparison />;
   if (path[0] === "overview") return <Overview />;
   if (path[0] === "benchmarks") return <Benchmarks />;
   if (path[0] === "dependencies") return <Dependencies />;

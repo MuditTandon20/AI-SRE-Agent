@@ -2,6 +2,15 @@
 
 ## Unreleased — 0.1.0 development
 
+### Public demo and LLM agent loop (December 2026)
+
+- Add an OpenAI agent loop (`LLM_AGENT_LOOP`): the model picks one read-only evidence tool per turn, within persisted call, time and spending limits. Steps and reasons are stored in the report.
+- Add daily and total spending caps, reserved in PostgreSQL before each request (migration 007).
+- If the OpenAI or local model is unavailable or a limit is reached, the rules baseline now writes the report and the report says so. Previously the run abstained.
+- Add an "LLM vs rules" page for the 30 synthetic incidents. Malformed model answers count as wrong.
+- Add `PUBLIC_DEMO`, a read-only mode enforced by the console and the API, and a hardened single-VM deployment in `infra/public`.
+- `GET /investigations/{id}` no longer returns lease, retry and saved analyst configuration fields. The console sends a Content-Security-Policy in production.
+
 ### Security and reliability audit (December 2026)
 
 - Migration 006: alert occurrences now cascade with their incident, so `maintenance --apply` no longer fails on alert-created incidents; adds indexes for per-incident run lookups, report joins, audit filters and cascading deletes. Run `python -m ai_sre_agent.migrate` after upgrading.

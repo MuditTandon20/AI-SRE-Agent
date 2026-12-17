@@ -33,6 +33,7 @@ from ai_sre_agent.incidents import (
     IncidentRepository,
 )
 from ai_sre_agent.migrate import SchemaError, check_schema
+from ai_sre_agent.public_demo import readable
 from ai_sre_agent.remediation import router as remediation_router
 from ai_sre_agent.routes import router
 from ai_sre_agent.safety import authorize
@@ -100,6 +101,11 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
 
     @app.middleware("http")
     async def access_and_size(request: Request, call_next):
+        if request.app.state.settings.public_demo and not readable(
+            request.method, request.url.path
+        ):
+            # Decided before the body is read; covers docs, webhooks and every mutation.
+            return JSONResponse(status_code=403, content={"detail": "Read-only public demo"})
         if request.method in {"POST", "PATCH", "PUT"}:
             chunks = bytearray()
             async for chunk in request.stream():

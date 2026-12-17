@@ -7,7 +7,8 @@ import {
 } from "../lib/auth";
 import { verifyPassword } from "../lib/accounts";
 import { scryptSync } from "node:crypto";
-import { allowed } from "../lib/proxy-policy";
+import { allowed, allowedPublic } from "../lib/proxy-policy";
+import { admit, clientKey, overall, perClient } from "../lib/rate-limit";
 import { runLabel, safeSource } from "../lib/schemas";
 describe("console access boundary", () => {
   vi.stubEnv("SESSION_SECRET", "test-only-session-secret-at-least-32-chars");
@@ -77,6 +78,42 @@ describe("console access boundary", () => {
     expect(allowed("POST", "console/sample")).toBe(true);
     expect(allowed("GET", "settings/ai")).toBe(true);
     expect(allowed("DELETE", "settings/ai")).toBe(false);
+  });
+  it("limits the public demo to a short list of reads", () => {
+    const run = "11111111-1111-4111-8111-111111111111";
+    for (const path of [
+      "console/comparison",
+      "incidents/7/investigations",
+      `investigations/${run}/report`,
+    ]) {
+      expect(allowedPublic("GET", path)).toBe(true);
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"])
+        expect(allowedPublic(method, path)).toBe(false);
+    }
+    for (const path of [
+      "settings/ai",
+      "metrics",
+      "auth/me",
+      "console/connectors",
+      "notifications",
+      "history",
+      `investigations/${run}/reviews`,
+      "console/status/../../settings/ai",
+    ])
+      expect(allowedPublic("GET", path)).toBe(false);
+  });
+  it("rate limits each client and the whole demo, then resets", () => {
+    const now = Date.now() + 3600_000;
+    for (let i = 0; i < perClient; i++) expect(admit("a", now)).toBe(true);
+    expect(admit("a", now)).toBe(false);
+    expect(admit("b", now)).toBe(true);
+    for (let i = 0; i < overall; i++) admit(`c${i}`, now);
+    expect(admit("new", now)).toBe(false);
+    expect(admit("a", now + 60_000)).toBe(true);
+    // A visitor-supplied prefix must not change the bucket.
+    expect(
+      clientKey(new Headers({ "x-forwarded-for": "1.1.1.1, 203.0.113.9" })),
+    ).toBe("203.0.113.9");
   });
   it("does not turn untrusted evidence links into executable URLs", () => {
     expect(safeSource("javascript:alert(1)")).toBeUndefined();

@@ -1,6 +1,6 @@
 .git
 .venv
-.env
+**/.env
 .aws
 .codex
 __pycache__

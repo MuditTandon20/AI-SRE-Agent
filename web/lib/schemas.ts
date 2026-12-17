@@ -41,6 +41,13 @@ export const reportSchema = z.object({
   usage: z.record(z.string(), z.unknown()),
   timeline: z.array(z.record(z.string(), z.unknown())),
 });
+export const analystUsageSchema = z.object({
+  steps: z.array(z.object({ tool: z.string(), reason: z.string() })).optional(),
+  baseline: z
+    .object({ outcome: z.string(), cause: z.string().nullable() })
+    .optional(),
+  fallback: z.object({ from: z.string(), reason: z.string() }).optional(),
+});
 export type Report = z.infer<typeof reportSchema>;
 export type Evidence = z.infer<typeof evidenceSchema>;
 export interface Incident {

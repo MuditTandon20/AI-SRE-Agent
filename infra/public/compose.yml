@@ -1,0 +1,175 @@
+# Public read-only demo. Only Caddy publishes ports; see docs/public-demo.md.
+# There is deliberately no executor, demo-fault, Alertmanager or notification service.
+name: ai-sre-public
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  logging: {driver: json-file, options: {max-size: 10m, max-file: '3'}}
+x-settings: &settings
+  PUBLIC_DEMO: 'true'
+  EXECUTION_MODE: fixture
+  REMEDIATION_ENABLED: 'false'
+  NOTIFICATION_MODE: disabled
+  DECISION_PROVIDER: disabled
+  POSTGRES_HOST: db
+  POSTGRES_PORT: '5432'
+  POSTGRES_DB: sre_demo
+  POSTGRES_SSLMODE: disable
+  API_TOKEN: ${API_TOKEN:?run infra/public/setup.sh first}
+  LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+  LLM_AGENT_LOOP: 'true'
+  OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
+  OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-low}
+  LLM_INPUT_USD_PER_MTOK: ${LLM_INPUT_USD_PER_MTOK:-0.10}
+  LLM_OUTPUT_USD_PER_MTOK: ${LLM_OUTPUT_USD_PER_MTOK:-0.50}
+  LLM_DAILY_USD_CAP: ${LLM_DAILY_USD_CAP:-0.50}
+  LLM_TOTAL_USD_CAP: ${LLM_TOTAL_USD_CAP:-5}
+  MAX_MODEL_CALLS: '6'
+  MAX_TOOL_CALLS: '10'
+  MAX_OUTPUT_TOKENS: '8000'
+  PROVIDER_REQUESTS_PER_MINUTE: '300'
+  DEMO_REPLAY_MINUTES: ${DEMO_REPLAY_MINUTES:-60}
+x-agent: &agent
+  <<: *hardened
+  image: ai-sre-public-agent
+  build: {context: ../..}
+services:
+  caddy:
+    <<: *hardened
+    image: caddy:2.10-alpine
+    cap_add: [NET_BIND_SERVICE]
+    environment: {SITE_ADDRESS: '${SITE_ADDRESS:?run infra/public/setup.sh first}'}
+    ports: ['${HTTP_PORT:-80}:80', '${HTTPS_PORT:-443}:443']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+    mem_limit: 256m
+    depends_on:
+      console: {condition: service_healthy}
+  console:
+    <<: *hardened
+    image: ai-sre-public-console
+    build: {context: ../../web}
+    tmpfs: [/tmp, /app/.next/cache]
+    environment:
+      PUBLIC_DEMO: 'true'
+      API_BASE_URL: http://api:8000
+      API_TOKEN: ${API_TOKEN}
+    networks: [edge, backend]
+    mem_limit: 512m
+    healthcheck:
+      test: [CMD, wget, -qO-, 'http://127.0.0.1:3000/']
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      api: {condition: service_healthy}
+  db:
+    image: postgres:16.6
+    restart: unless-stopped
+    security_opt: ['no-new-privileges:true']
+    environment:
+      POSTGRES_DB: sre_demo
+      POSTGRES_USER: sre_owner
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?run infra/public/setup.sh first}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [backend]
+    mem_limit: 1g
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U sre_owner -d sre_demo']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  migrate:
+    <<: *agent
+    command: [python, -m, ai_sre_agent.migrate]
+    restart: 'no'
+    environment:
+      <<: *settings
+      POSTGRES_USER: sre_owner
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD}
+    networks: [backend]
+    depends_on:
+      db: {condition: service_healthy}
+  grants:
+    image: postgres:16.6
+    restart: 'no'
+    environment:
+      PGHOST: db
+      PGUSER: sre_owner
+      PGDATABASE: sre_demo
+      PGPASSWORD: ${DB_OWNER_PASSWORD}
+      DB_API_PASSWORD: ${DB_API_PASSWORD}
+      DB_WORKER_PASSWORD: ${DB_WORKER_PASSWORD}
+      DB_SEED_PASSWORD: ${DB_SEED_PASSWORD}
+    command: [psql, -v, ON_ERROR_STOP=1, -q, -f, /grants.sql]
+    volumes: ['./grants.sql:/grants.sql:ro']
+    networks: [backend]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  api:
+    <<: *agent
+    environment:
+      <<: *settings
+      POSTGRES_USER: demo_api
+      POSTGRES_PASSWORD: ${DB_API_PASSWORD}
+    networks: [backend]
+    mem_limit: 512m
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://localhost:8000/ready")']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      grants: {condition: service_completed_successfully}
+  worker:
+    <<: *agent
+    command: [python, -m, ai_sre_agent.worker]
+    environment:
+      <<: *settings
+      POSTGRES_USER: demo_worker
+      POSTGRES_PASSWORD: ${DB_WORKER_PASSWORD}
+      # The only container that receives the model key, and the only one with internet access.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    networks: [backend, egress]
+    mem_limit: 512m
+    depends_on:
+      grants: {condition: service_completed_successfully}
+  seeder:
+    <<: *agent
+    command: [python, -m, ai_sre_agent.public_demo]
+    environment:
+      <<: *settings
+      POSTGRES_USER: demo_seed
+      POSTGRES_PASSWORD: ${DB_SEED_PASSWORD}
+    networks: [backend]
+    mem_limit: 256m
+    depends_on:
+      grants: {condition: service_completed_successfully}
+  prometheus:
+    <<: *hardened
+    image: prom/prometheus:v3.2.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=500MB
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - metrics:/prometheus
+    networks: [backend]
+    mem_limit: 512m
+networks:
+  edge:
+  egress:
+  backend: {internal: true}
+volumes:
+  pgdata:
+  metrics:
+  caddy_data:
+  caddy_config:

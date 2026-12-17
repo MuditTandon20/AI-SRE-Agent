@@ -18,6 +18,7 @@ def test_full_api_persists_and_paginates(settings, database_pool):
         "004_provider_limits.sql",
         "005_benchmarks.sql",
         "006_retention_and_indexes.sql",
+        "007_llm_spend.sql",
     ]
     assert apply_migrations(conn) == []
     app = create_app(settings, pool_factory=lambda _: pool)

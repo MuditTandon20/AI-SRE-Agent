@@ -7,18 +7,25 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from ai_sre_agent import agent
 from ai_sre_agent.connectors import ConnectorError, Connectors
 from ai_sre_agent.domain import Analysis, Evidence, Report, utcnow
+from ai_sre_agent.fixture_evidence import TOOLS as FIXTURE_TOOLS
 from ai_sre_agent.incidents import IncidentRepository
 from ai_sre_agent.providers import (
     PROMPT_VERSION,
     JevDecisionAdapter,
     RuleDecisionAdapter,
     analyst_provider,
+    check_citations,
     deterministic_analysis,
     insufficient,
 )
 from ai_sre_agent.safety import Budget, BudgetExceeded, redact
+from ai_sre_agent.spend import SpendLedger, usage_cost
+
+# Kept back from model calls so a slow provider still leaves time for the rules fallback.
+FALLBACK_SECONDS = 15
 
 
 class InvestigationState(TypedDict, total=False):
@@ -29,6 +36,19 @@ class InvestigationState(TypedDict, total=False):
     report: dict
     provider: str
     model: str | None
+    # Agent loop only.
+    transcript: list[dict]
+    steps: list[dict]
+    pending: dict | None
+    counts: dict
+    fallback: str
+
+
+def rules_view(analysis):
+    return {
+        "outcome": analysis.outcome,
+        "cause": analysis.hypotheses[0].cause if analysis.hypotheses else None,
+    }
 
 
 def investigate(job, store, settings, connectors=None):
@@ -41,13 +61,26 @@ def investigate(job, store, settings, connectors=None):
         remaining, settings.max_tool_calls, settings.max_model_calls, dict(job["budget"])
     )
 
+    reserved = dict(job["budget"])
+
+    def model_provider():
+        provider = analyst_provider(settings, connectors.http)
+        provider.spend = SpendLedger(store.pool, settings)
+        return provider
+
+    def model_timeout():
+        available = budget.remaining() - FALLBACK_SECONDS
+        if available < 1:
+            raise BudgetExceeded("No time left for a model call")
+        return min(settings.model_timeout_seconds, available)
+
     def call(name, operation):
         started = utcnow()
         timer = time.monotonic()
         status, error_type, result = "success", None, []
         try:
             budget.remaining()
-            store.reserve(job, "tool", settings)
+            reserved.update(store.reserve(job, "tool", settings))
             # A connector cannot receive a timeout longer than the investigation remainder.
             connectors.http.timeout = min(settings.connector_timeout_seconds, budget.remaining())
             result = operation()
@@ -82,11 +115,193 @@ def investigate(job, store, settings, connectors=None):
                 },
             )
 
+    def historical_context():
+        rows = store.history(
+            incident["service"],
+            incident["environment"],
+            incident["title"] + " " + incident["symptom"],
+        )
+        return [
+            Evidence(
+                source="history:" + str(row["id"]),
+                kind="history",
+                observed_at=row["created_at"],
+                query="scoped keyword retrieval",
+                resource=incident["service"],
+                content="UNVERIFIED HISTORICAL CONTEXT: " + row["content"],
+                source_url=row["source"],
+            )
+            for row in rows
+        ]
+
+    def agent_tools():
+        """Tool name -> (fixed-pipeline operation it replaces, read-only operation)."""
+        if job["mode"] == "fixture":
+            tools = {
+                "query_logs": ("fixture", lambda: connectors.fixture(incident, job["scenario"]))
+            }
+            for name in FIXTURE_TOOLS:
+                tools[name] = (
+                    name,
+                    lambda name=name: connectors.fixture_tool(incident, job["scenario"], name),
+                )
+        else:
+            logs, traces = settings.logs_backend, settings.traces_backend
+            tools = {
+                "query_metrics": ("prometheus", lambda: connectors.prometheus(incident)),
+                "query_logs": (logs, lambda: getattr(connectors, logs)(incident)),
+            }
+            if getattr(settings, traces + "_url"):
+                tools["query_traces"] = (traces, lambda: getattr(connectors, traces)(incident))
+            if settings.github_repository:
+                tools["list_recent_changes"] = ("github", lambda: connectors.github(incident))
+            if settings.kubernetes_url:
+                tools["get_pod_status"] = ("kubernetes", lambda: connectors.kubernetes(incident))
+            tools["search_history"] = ("history", historical_context)
+        tools["search_runbooks"] = ("runbooks", lambda: connectors.runbooks(incident))
+        return tools
+
+    def decide(state):
+        """Model turn: choose the next evidence tool, or submit the analysis."""
+        cached = store.load_checkpoint(job, "agent")
+        if cached is not None:
+            return cached
+        steps = state.get("steps", [])
+        transcript = state.get("transcript") or agent.opening(incident)
+        evidence = [Evidence.model_validate(x) for x in state.get("evidence", [])]
+        counts = dict(state.get("counts", {}))
+        limitations = list(state.get("limitations", []))
+        available = [name for name in agent_tools() if name not in {s["tool"] for s in steps}]
+        timer = time.monotonic()
+        try:
+            budget.remaining()
+            reserved.update(store.reserve(job, "model", settings))
+            connectors.http.timeout = model_timeout()
+            final = (
+                not available
+                or reserved.get("model_calls", 0) >= settings.max_model_calls
+                or reserved.get("tool_calls", 0) >= settings.max_tool_calls
+            )
+            call_, arguments, output, usage = agent.choose(
+                model_provider(),
+                transcript,
+                available,
+                evidence,
+                final=final,
+                closed_labels=job["mode"] == "fixture",
+            )
+            cost = usage_cost(settings, usage)
+            for key in ("input_tokens", "output_tokens"):
+                counts[key] = counts.get(key, 0) + int(usage.get(key) or 0)
+            counts["cost_usd"] = (
+                None
+                if cost is None or counts.get("cost_usd", 0) is None
+                else counts.get("cost_usd", 0) + cost
+            )
+            counts["model_seconds"] = round(
+                counts.get("model_seconds", 0) + time.monotonic() - timer, 3
+            )
+            tool = call_["name"]
+            details = {"tool": tool, "turn": reserved.get("model_calls")}
+            if tool != agent.SUBMIT:
+                details["reason"] = str(redact(str(arguments.get("reason", ""))))[:300]
+                record_decision("success", timer, details)
+                return {
+                    "transcript": transcript + output,
+                    "counts": counts,
+                    "pending": {"call": call_, **details},
+                }
+            analysis = agent.submitted(arguments)
+            check_citations(analysis, evidence)
+            record_decision("success", timer, {**details, "outcome": analysis.outcome})
+        except (ConnectorError, BudgetExceeded) as exc:
+            record_decision("failed", timer, {"error_class": type(exc).__name__})
+            return {
+                "fallback": type(exc).__name__,
+                "counts": counts,
+                "limitations": limitations,
+            }
+        except (ValueError, TypeError) as exc:
+            record_decision("failed", timer, {"error_class": type(exc).__name__})
+            analysis = insufficient(
+                "Model analysis could not be validated; engineer review required"
+            )
+            limitations.append("model: " + type(exc).__name__)
+            counts["invalid_answer"] = type(exc).__name__
+        baseline = deterministic_analysis(
+            connectors.fixture(incident, job["scenario"]) if job["mode"] == "fixture" else evidence
+        )
+        result = {
+            "evidence": state.get("evidence", []),
+            "limitations": limitations,
+            "analysis": redact(analysis.model_dump(mode="json")),
+            "provider_usage": {
+                **counts,
+                "analyst": "agent",
+                "steps": steps,
+                "baseline": rules_view(baseline),
+            },
+            "provider": settings.llm_provider,
+            "model": settings.openai_model,
+        }
+        store.checkpoint(job, "agent", result)
+        return result
+
+    def record_decision(status, timer, details):
+        store.activity(
+            job,
+            "model.decision" if status == "success" else "model.failed",
+            {
+                "actor": "investigation-worker",
+                "provider": settings.llm_provider,
+                "status": status,
+                "duration_ms": round((time.monotonic() - timer) * 1000),
+                **details,
+            },
+        )
+
+    def act(state):
+        """Run the one tool the model asked for and hand back its evidence."""
+        pending = state["pending"]
+        name = pending["tool"]
+        limitations = list(state.get("limitations", []))
+        try:
+            items, error = call(name, agent_tools()[name][1])
+        except BudgetExceeded:
+            items, error = [], "Evidence budget exhausted; submit the analysis now"
+        if error:
+            limitations.append(error)
+        kept, size, limit = [], 0, settings.max_input_chars // 8
+        for item in items:
+            if len(item.content) > limit // 2:
+                item.content, item.truncated = item.content[: limit // 2], True
+            item = Evidence.model_validate(redact(item.model_dump(mode="json")))
+            if size + len(item.model_dump_json()) > limit:
+                limitations.append(f"{name}: evidence truncated by per-tool limit")
+                break
+            size += len(item.model_dump_json())
+            kept.append(item)
+        step = {
+            "tool": name,
+            "reason": pending["reason"],
+            "evidence_ids": [item.id for item in kept],
+        }
+        return {
+            "pending": None,
+            "steps": state.get("steps", []) + [step],
+            "evidence": state.get("evidence", []) + [x.model_dump(mode="json") for x in kept],
+            "limitations": limitations,
+            "transcript": state["transcript"] + [agent.tool_result(pending["call"], kept, error)],
+        }
+
     def collect(state):
         cached = store.load_checkpoint(job, "collect")
         if cached is not None:
             return cached
-        evidence, limitations = [], []
+        # After an agent fallback, keep what it gathered and run only the missing operations.
+        evidence = [Evidence.model_validate(x) for x in state.get("evidence", [])]
+        limitations = list(state.get("limitations", []))
+        done = {agent_tools()[s["tool"]][0] for s in state.get("steps", [])}
         operations = (
             [("fixture", lambda: connectors.fixture(incident, job["scenario"]))]
             if job["mode"] == "fixture"
@@ -106,28 +321,10 @@ def investigate(job, store, settings, connectors=None):
         if job["mode"] == "live" and settings.kubernetes_url:
             operations.append(("kubernetes", lambda: connectors.kubernetes(incident)))
         operations.append(("runbooks", lambda: connectors.runbooks(incident)))
-
-        def historical_context():
-            rows = store.history(
-                incident["service"],
-                incident["environment"],
-                incident["title"] + " " + incident["symptom"],
-            )
-            return [
-                Evidence(
-                    source="history:" + str(row["id"]),
-                    kind="history",
-                    observed_at=row["created_at"],
-                    query="scoped keyword retrieval",
-                    resource=incident["service"],
-                    content="UNVERIFIED HISTORICAL CONTEXT: " + row["content"],
-                    source_url=row["source"],
-                )
-                for row in rows
-            ]
-
         operations.append(("history", historical_context))
         for name, operation in operations:
+            if name in done:
+                continue
             try:
                 items, error = call(name, operation)
             except BudgetExceeded:
@@ -183,35 +380,47 @@ def investigate(job, store, settings, connectors=None):
         usage = {}
         model_started = time.monotonic()
         model_status, model_error = "success", None
-        if settings.llm_provider != "deterministic":
+        provider, fallback = settings.llm_provider, state.get("fallback")
+        if fallback:
+            model_status, model_error = "failed", fallback
+        elif provider != "deterministic":
             try:
                 budget.remaining()
                 store.reserve(job, "model", settings)
-                connectors.http.timeout = min(settings.model_timeout_seconds, budget.remaining())
-                analysis, usage = analyst_provider(settings, connectors.http).analyze(
-                    incident, evidence
-                )
+                connectors.http.timeout = model_timeout()
+                analysis, usage = model_provider().analyze(incident, evidence)
                 budget.remaining()
-                ids = {x.id for x in evidence}
-                operational_ids = {
-                    x.id
-                    for x in evidence
-                    if x.kind in {"metrics", "logs", "traces", "infrastructure"}
+                check_citations(analysis, evidence)
+                usage = {
+                    **usage,
+                    "cost_usd": usage_cost(settings, usage),
+                    "model_seconds": round(time.monotonic() - model_started, 3),
+                    "baseline": rules_view(deterministic_analysis(evidence)),
                 }
-                if any(
-                    not set(h.supporting_evidence + h.contradicting_evidence) <= ids
-                    or not set(h.supporting_evidence) & operational_ids
-                    or set(h.supporting_evidence) & set(h.contradicting_evidence)
-                    for h in analysis.hypotheses
-                ):
-                    raise ValueError("Unknown evidence citations")
-            except (ConnectorError, ValueError, BudgetExceeded) as exc:
+            except (ConnectorError, BudgetExceeded) as exc:
+                model_status, model_error = "failed", type(exc).__name__
+                fallback = model_error
+            except ValueError as exc:
                 model_status, model_error = "failed", type(exc).__name__
                 analysis = insufficient(
                     "Model analysis could not be validated; engineer review required"
                 )
                 limitations.append("model: " + type(exc).__name__)
-        else:
+                usage = {
+                    **usage,
+                    "cost_usd": usage_cost(settings, usage),
+                    "invalid_answer": type(exc).__name__,
+                }
+        if fallback:
+            # The report must name the analyst that really produced it.
+            provider = "deterministic"
+            usage = {
+                **state.get("counts", {}),
+                "fallback": {"from": settings.llm_provider, "reason": fallback},
+                "steps": state.get("steps", []),
+            }
+            limitations.append(f"LLM analyst unavailable ({fallback}); rules baseline used instead")
+        if provider == "deterministic":
             analysis = deterministic_analysis(evidence)
             limitations.append("Deterministic signature baseline; no LLM reasoning was performed")
         store.activity(
@@ -259,8 +468,8 @@ def investigate(job, store, settings, connectors=None):
             "analysis": redact(analysis.model_dump(mode="json")),
             "provider_usage": usage,
             "limitations": limitations,
-            "provider": settings.llm_provider,
-            "model": settings.openai_model if settings.llm_provider != "deterministic" else None,
+            "provider": provider,
+            "model": settings.openai_model if provider != "deterministic" else None,
         }
         store.checkpoint(job, "analyze", result)
         return result
@@ -289,11 +498,15 @@ def investigate(job, store, settings, connectors=None):
             usage={
                 **current["budget"],
                 "provider_usage": state.get("provider_usage", {}),
-                "cost_usd": None,
+                "cost_usd": state.get("provider_usage", {}).get("cost_usd"),
             },
             provider=state.get("provider", settings.llm_provider),
             model=state.get("model"),
-            prompt_version=PROMPT_VERSION if settings.llm_provider != "deterministic" else "1",
+            prompt_version="1"
+            if state.get("provider", settings.llm_provider) == "deterministic"
+            else agent.PROMPT_VERSION
+            if state["provider_usage"].get("analyst") == "agent"
+            else PROMPT_VERSION,
         )
         # Assert all report renderings remain within the configured report budget.
         if len(json.dumps(result.model_dump(mode="json"))) > settings.max_response_bytes * 2:
@@ -315,11 +528,26 @@ def investigate(job, store, settings, connectors=None):
 
     for name, node in [("collect", collect), ("analyze", analyze), ("report", report)]:
         builder.add_node(name, traced(name, node))
-    builder.add_edge(START, "collect")
+    if settings.llm_agent_loop and settings.llm_provider == "openai":
+        builder.add_node("decide", traced("decide", decide))
+        builder.add_node("act", traced("act", act))
+        builder.add_edge(START, "decide")
+        builder.add_edge("act", "decide")
+        builder.add_conditional_edges(
+            "decide",
+            lambda state: (
+                "collect" if state.get("fallback") else "report" if state.get("analysis") else "act"
+            ),
+            ["act", "collect", "report"],
+        )
+    else:
+        builder.add_edge(START, "collect")
     builder.add_edge("collect", "analyze")
     builder.add_edge("analyze", "report")
     builder.add_edge("report", END)
     # Application-owned PostgreSQL checkpoints fence writes by lease, avoiding
     # a stale worker overwriting a newer attempt's graph state.
-    output = builder.compile().invoke({}, config={"recursion_limit": 8})
+    output = builder.compile().invoke(
+        {}, config={"recursion_limit": 8 + 2 * settings.max_model_calls}
+    )
     return Report.model_validate(output["report"])

@@ -57,7 +57,21 @@ def investigation(investigation_id: UUID, request: Request):
     row = store(request).get_investigation(investigation_id)
     if not row:
         raise HTTPException(404, "Investigation not found")
-    return row
+    # Scheduling internals (lease, retry time, saved analyst config) stay server-side.
+    visible = (
+        "id",
+        "incident_id",
+        "status",
+        "mode",
+        "scenario",
+        "attempt",
+        "created_at",
+        "started_at",
+        "finished_at",
+        "budget",
+        "error",
+    )
+    return {key: row[key] for key in visible}
 
 
 @router.post("/investigations/{investigation_id}/cancel", dependencies=[Depends(operator)])

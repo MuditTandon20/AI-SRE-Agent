@@ -6,6 +6,7 @@ import json
 from ai_sre_agent.connectors import BoundedHTTP, ConnectorError
 from ai_sre_agent.domain import Analysis, Hypothesis
 from ai_sre_agent.safety import redact
+from ai_sre_agent.spend import capped
 
 PROMPT_VERSION = "2"
 
@@ -189,8 +190,60 @@ class OpenAIProvider:
     def __init__(self, settings, http=None):
         self.settings = settings
         self.http = http or BoundedHTTP(settings.model_timeout_seconds, settings.max_response_bytes)
+        self.spend = None  # Assigned by callers that hold a database pool.
         if not settings.openai_api_key:
             raise ConnectorError("OPENAI_API_KEY is not configured")
+
+    def _respond(self, body):
+        body = {
+            "model": self.settings.openai_model,
+            "store": False,
+            "max_output_tokens": self.settings.max_output_tokens,
+            **body,
+        }
+        if self.settings.openai_reasoning_effort:
+            body["reasoning"] = {"effort": self.settings.openai_reasoning_effort}
+        if self.spend is None and capped(self.settings):
+            raise ConnectorError("Spending cap is configured but no ledger is available")
+        reservation = self.spend.reserve(body) if self.spend and capped(self.settings) else None
+        response = self.http.json(
+            "POST",
+            "https://api.openai.com/v1/responses",
+            headers={
+                "Authorization": "Bearer " + self.settings.openai_api_key.get_secret_value(),
+            },
+            body=body,
+        )
+        # Incomplete responses are billed too, so settle before judging the content.
+        usage = response.get("usage") or {}
+        if reservation:
+            self.spend.settle(reservation, usage)
+        if response.get("status") != "completed":
+            raise ConnectorError("Model response did not complete")
+        return response, usage
+
+    def call_tool(self, instructions, transcript, tools, tool_choice):
+        """Exactly one function call per turn; output items are replayed on the next turn."""
+        if len(json.dumps(transcript, default=str)) > self.settings.max_input_chars:
+            raise ConnectorError("Model input exceeds configured context budget")
+        response, usage = self._respond(
+            {
+                "instructions": instructions,
+                "input": transcript,
+                "tools": tools,
+                "tool_choice": tool_choice,
+                "parallel_tool_calls": False,
+                # Stateless requests must carry reasoning items between tool calls.
+                "include": ["reasoning.encrypted_content"],
+            }
+        )
+        output = response.get("output", [])
+        calls = [item for item in output if item.get("type") == "function_call"]
+        if len(calls) != 1 or not all(
+            isinstance(calls[0].get(key), str) for key in ("call_id", "name", "arguments")
+        ):
+            raise ConnectorError("Model did not return exactly one tool call")
+        return calls[0], output, usage
 
     def analyze(self, incident, evidence):
         payload = json.dumps(
@@ -201,18 +254,10 @@ class OpenAIProvider:
         )
         if len(payload) > self.settings.max_input_chars:
             raise ConnectorError("Model input exceeds configured context budget")
-        response = self.http.json(
-            "POST",
-            "https://api.openai.com/v1/responses",
-            headers={
-                "Authorization": "Bearer " + self.settings.openai_api_key.get_secret_value(),
-            },
-            body={
-                "model": self.settings.openai_model,
-                "store": False,
+        response, usage = self._respond(
+            {
                 "instructions": INSTRUCTIONS,
                 "input": payload,
-                "max_output_tokens": self.settings.max_output_tokens,
                 "text": {
                     "format": {
                         "type": "json_schema",
@@ -221,10 +266,8 @@ class OpenAIProvider:
                         "schema": analysis_schema(evidence),
                     }
                 },
-            },
+            }
         )
-        if response.get("status") != "completed":
-            raise ConnectorError("Model response did not complete")
         texts = [
             c["text"]
             for item in response.get("output", [])
@@ -233,7 +276,22 @@ class OpenAIProvider:
         ]
         if not texts:
             raise ConnectorError("Model refused or returned no structured text")
-        return Analysis.model_validate_json("".join(texts)), response.get("usage", {})
+        return Analysis.model_validate_json("".join(texts)), usage
+
+
+def check_citations(analysis, evidence):
+    """Hypotheses may cite only retrieved items, and need current operational support."""
+    ids = {x.id for x in evidence}
+    operational = {
+        x.id for x in evidence if x.kind in {"metrics", "logs", "traces", "infrastructure"}
+    }
+    if any(
+        not set(h.supporting_evidence + h.contradicting_evidence) <= ids
+        or not set(h.supporting_evidence) & operational
+        or set(h.supporting_evidence) & set(h.contradicting_evidence)
+        for h in analysis.hypotheses
+    ):
+        raise ValueError("Unknown evidence citations")
 
 
 class DecisionAdapter:

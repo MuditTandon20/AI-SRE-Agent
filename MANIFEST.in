@@ -5,7 +5,7 @@ include PROJECT_PLAN.md
 recursive-include ai_sre_agent *.py *.sql *.md
 recursive-include tests *.py
 recursive-include scripts *.py
-recursive-include infra *.yml *.alloy *.sql
+recursive-include infra *.yml *.alloy *.sql *.sh Caddyfile
 recursive-include examples *.json *.py
 recursive-include docs *.md
 recursive-include docs *.json
