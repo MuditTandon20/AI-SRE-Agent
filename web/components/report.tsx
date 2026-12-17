@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { api, date, mutation } from "@/lib/api-client";
 import {
+  analystUsageSchema,
   type AuditEvent,
   type Evidence,
   type Report,
@@ -18,10 +19,19 @@ import {
   runLabel,
   safeSource,
 } from "@/lib/schemas";
+import { useDemoMode } from "./demo-mode";
 import { Badge, Events, Head, State, useApi } from "./shared";
 
-const tabs = ["Overview", "Evidence", "Tool timeline", "Audit", "Human review"];
+const allTabs = [
+  "Overview",
+  "Evidence",
+  "Tool timeline",
+  "Audit",
+  "Human review",
+];
 export function InvestigationReport({ id }: { id: string }) {
+  const demo = useDemoMode();
+  const tabs = demo ? allTabs.slice(0, -1) : allTabs;
   const run = useApi<Run>(`/investigations/${encodeURIComponent(id)}`, 3000);
   const completed = run.data?.status === "completed";
   const result = useApi<unknown>(
@@ -89,6 +99,7 @@ export function InvestigationReport({ id }: { id: string }) {
             </button>
             <button onClick={() => void download("json")}>JSON</button>
             <button
+              hidden={demo}
               disabled={busy}
               onClick={async () => {
                 setBusy(true);
@@ -108,7 +119,7 @@ export function InvestigationReport({ id }: { id: string }) {
             </button>
           </>
         )}
-        {active && (
+        {active && !demo && (
           <button
             className="danger"
             disabled={busy}
@@ -438,6 +449,7 @@ function ReportOverview({
         </div>
       </div>
       <div className="stack">
+        <AnalystCard report={report} />
         <div className="card uncertainty">
           <div className="cardhead">
             <h2>Unknowns & missing evidence</h2>
@@ -478,6 +490,47 @@ function ReportOverview({
           </Link>
         </div>
       </div>
+    </div>
+  );
+}
+function AnalystCard({ report }: { report: Report }) {
+  const usage = analystUsageSchema.safeParse(report.usage.provider_usage);
+  if (!usage.success) return null;
+  const { steps, baseline, fallback } = usage.data;
+  if (!steps?.length && !baseline && !fallback) return null;
+  return (
+    <div className="card">
+      <h2>How this answer was reached</h2>
+      {fallback && (
+        <div className="callout warning">
+          <b>Rules baseline used</b>
+          <p>
+            The {fallback.from} analyst was unavailable ({fallback.reason}), so
+            the rules produced this report.
+          </p>
+        </div>
+      )}
+      {baseline && (
+        <dl>
+          <dt>LLM</dt>
+          <dd>{report.analysis.hypotheses[0]?.cause || "Abstained"}</dd>
+          <dt>Rules baseline</dt>
+          <dd>{baseline.cause || "Abstained"}</dd>
+        </dl>
+      )}
+      {steps?.map((step, i) => (
+        <div className="agentstep" key={i}>
+          <b>
+            {i + 1}. {step.tool.replaceAll("_", " ")}
+          </b>
+          <p className="tiny muted">{step.reason}</p>
+        </div>
+      ))}
+      {!!steps?.length && (
+        <p className="tiny muted">
+          The model chose each step and gave the reason shown.
+        </p>
+      )}
     </div>
   );
 }

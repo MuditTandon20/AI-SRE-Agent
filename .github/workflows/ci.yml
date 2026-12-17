@@ -91,5 +91,8 @@ jobs:
       - run: python -m ruff format --check .
       - run: python -m pytest -q
       - run: python -m ai_sre_agent.evaluate --output artifacts/benchmark.json
+      - run: |
+          for name in SITE_ADDRESS API_TOKEN DB_OWNER_PASSWORD DB_API_PASSWORD DB_WORKER_PASSWORD DB_SEED_PASSWORD; do export "$name=ci-only"; done
+          docker compose -f infra/public/compose.yml config --quiet
       - run: docker build -t ai-sre-agent:ci .
         if: matrix.python-version == '3.12'

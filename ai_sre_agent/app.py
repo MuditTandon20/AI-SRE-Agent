@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -20,6 +21,7 @@ from prometheus_client import (
 )
 from psycopg_pool import PoolClosed, PoolTimeout
 
+from ai_sre_agent.accounts import scope_conditions
 from ai_sre_agent.config import Settings
 from ai_sre_agent.console import router as console_router
 from ai_sre_agent.database import create_pool
@@ -31,6 +33,7 @@ from ai_sre_agent.incidents import (
     IncidentRepository,
 )
 from ai_sre_agent.migrate import SchemaError, check_schema
+from ai_sre_agent.public_demo import readable
 from ai_sre_agent.remediation import router as remediation_router
 from ai_sre_agent.routes import router
 from ai_sre_agent.safety import authorize
@@ -98,6 +101,11 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
 
     @app.middleware("http")
     async def access_and_size(request: Request, call_next):
+        if request.app.state.settings.public_demo and not readable(
+            request.method, request.url.path
+        ):
+            # Decided before the body is read; covers docs, webhooks and every mutation.
+            return JSONResponse(status_code=403, content={"detail": "Read-only public demo"})
         if request.method in {"POST", "PATCH", "PUT"}:
             chunks = bytearray()
             async for chunk in request.stream():
@@ -222,8 +230,9 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
         raise RuntimeError("Something went wrong")
 
     @app.get("/slow")
-    def slow():
-        time.sleep(5)
+    async def slow():
+        # Async sleep: concurrent calls must not exhaust the shared sync-endpoint threadpool.
+        await asyncio.sleep(5)
         return {"status": "finally done"}
 
     @app.get("/metrics", include_in_schema=False)
@@ -241,24 +250,8 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
         limit: Annotated[int, Query(ge=1, le=100)] = 20,
         offset: Annotated[int, Query(ge=0, le=1000000)] = 0,
     ):
-        from psycopg.rows import dict_row
-
-        from ai_sre_agent.accounts import scope_conditions
-
         clauses, params = scope_conditions(request)
-        if clauses:
-            with (
-                request.app.state.pool.connection() as conn,
-                conn.cursor(row_factory=dict_row) as cur,
-            ):
-                items = cur.execute(
-                    "SELECT * FROM incidents WHERE "
-                    + " AND ".join(clauses)
-                    + " ORDER BY id DESC LIMIT %s OFFSET %s",
-                    (*params, limit, offset),
-                ).fetchall()
-        else:
-            items = repository.list(limit, offset)
+        items = repository.list(limit, offset, clauses, params)
         return {"items": items, "limit": limit, "offset": offset}
 
     @app.get("/incidents/{incident_id}", response_model=Incident)

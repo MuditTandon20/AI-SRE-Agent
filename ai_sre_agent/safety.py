@@ -1,9 +1,11 @@
 import hashlib
 import json
+import os
 import re
 import secrets
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
@@ -58,6 +60,19 @@ def redact(value):
     )
     value = re.sub(r"(https?://)[^/@\s]+:[^/@\s]+@", r"\1[REDACTED]@", value)
     return value
+
+
+def write_private_text(path, text: str) -> None:
+    """Create/replace a secrets file that is owner-only from its first byte (POSIX)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    try:
+        path.chmod(0o600)  # Tighten a pre-existing file; best effort on Windows.
+    except OSError:
+        pass
 
 
 def digest(value: dict) -> str:

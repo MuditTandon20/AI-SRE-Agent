@@ -2,6 +2,24 @@
 
 ## Unreleased — 0.1.0 development
 
+### Public demo and LLM agent loop (December 2026)
+
+- Add an OpenAI agent loop (`LLM_AGENT_LOOP`): the model picks one read-only evidence tool per turn, within persisted call, time and spending limits. Steps and reasons are stored in the report.
+- Add daily and total spending caps, reserved in PostgreSQL before each request (migration 007).
+- If the OpenAI or local model is unavailable or a limit is reached, the rules baseline now writes the report and the report says so. Previously the run abstained.
+- Add an "LLM vs rules" page for the 30 synthetic incidents. Malformed model answers count as wrong.
+- Add `PUBLIC_DEMO`, a read-only mode enforced by the console and the API, and a hardened single-VM deployment in `infra/public`.
+- `GET /investigations/{id}` no longer returns lease, retry and saved analyst configuration fields. The console sends a Content-Security-Policy in production.
+
+### Security and reliability audit (December 2026)
+
+- Migration 006: alert occurrences now cascade with their incident, so `maintenance --apply` no longer fails on alert-created incidents; adds indexes for per-incident run lookups, report joins, audit filters and cascading deletes. Run `python -m ai_sre_agent.migrate` after upgrading.
+- Alertmanager labels: invalid `service`/`environment` values are ignored (they reach scoped access checks and connector queries); unknown `scenario` labels are dropped. The Kubernetes connector only accepts valid label values in its selector.
+- Operator accounts are parsed once per file version instead of on every request; edits still apply immediately.
+- Secret files from account provisioning and lab bootstrap are created owner-only from the first byte.
+- Leases that exhaust their attempts now record an `investigation.failed` audit event; `/slow` no longer holds a request thread; the backup restore cleanup guard no longer relies on `assert`.
+- Removed a duplicate scoped incident query and minor dead code; added `tests/test_audit_fixes.py`.
+
 - Add a self-hosted API/worker and isolated Docker incident lab with metrics, alerting, logs and traces.
 - Persist grouped alert identity, incident state, leased investigations, budgets, stage checkpoints, evidence, reports and audit timeline.
 - Add deterministic fixture/live telemetry modes, a structured OpenAI adapter and optional TypeSafe Jev sufficiency evaluation.

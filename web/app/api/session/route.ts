@@ -7,9 +7,12 @@ import {
   sameOrigin,
   sessionSeconds,
 } from "@/lib/auth";
+import { publicDemo } from "@/lib/public-demo";
 
 const attempts = new Map<string, { count: number; until: number }>();
 export async function POST(request: Request) {
+  if (publicDemo())
+    return Response.json({ detail: "No sign-in here" }, { status: 404 });
   if (!sameOrigin(request))
     return Response.json({ detail: "Origin denied" }, { status: 403 });
   if (

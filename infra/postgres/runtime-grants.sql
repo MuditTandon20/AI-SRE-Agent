@@ -11,14 +11,14 @@ GRANT USAGE ON SCHEMA public TO ai_sre_api, ai_sre_worker, ai_sre_executor;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO ai_sre_api;
 GRANT INSERT, UPDATE, DELETE ON incidents, alert_occurrences, investigations,
   historical_documents, notification_outbox, remediation_proposals,
-  console_settings, investigation_reviews, provider_rate_windows TO ai_sre_api;
+  console_settings, investigation_reviews, provider_rate_windows, llm_spend TO ai_sre_api;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ai_sre_api;
 GRANT INSERT ON timeline_events TO ai_sre_api;
 GRANT SELECT ON schema_migrations, incidents, investigations, console_settings,
   historical_documents, workflow_checkpoints, timeline_events, evidence, reports,
-  notification_outbox, provider_rate_windows, worker_heartbeats TO ai_sre_worker;
+  notification_outbox, provider_rate_windows, worker_heartbeats, llm_spend TO ai_sre_worker;
 GRANT INSERT, UPDATE ON investigations, workflow_checkpoints,
-  evidence, reports, notification_outbox, provider_rate_windows, worker_heartbeats TO ai_sre_worker;
+  evidence, reports, notification_outbox, provider_rate_windows, worker_heartbeats, llm_spend TO ai_sre_worker;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ai_sre_worker;
 GRANT INSERT ON timeline_events TO ai_sre_worker;
 GRANT SELECT ON schema_migrations, incidents, remediation_proposals TO ai_sre_executor;

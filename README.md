@@ -2,13 +2,13 @@
 
 Self-hosted incident investigation for developers: receive an alert, gather bounded operational evidence, and produce an inspectable report with hypotheses and uncertainty.
 
-**Development status:** a working local application with a Next.js console, FastAPI API, PostgreSQL queue and LangGraph worker. The default analyst is a deterministic signature baseline. Ollama/vLLM local inference, OpenAI reasoning and Jev decisions are optional adapters. This is not a production-ready release. See [implementation status](docs/implementation-status.md) for verified behavior and outstanding gates.
+**Development status:** a working local application with a Next.js console, FastAPI API, PostgreSQL queue and LangGraph worker. The default analyst is a deterministic signature baseline. Ollama/vLLM local inference, OpenAI reasoning and Jev decisions are optional adapters. With OpenAI, an optional agent loop lets the model choose which read-only evidence tool to call next, within fixed call, time and spending limits. This is not a production-ready release. See [implementation status](docs/implementation-status.md) for verified behavior and outstanding gates.
 
 [Watch the 3 minute 20 second demo](https://github.com/MuditTandon20/AI-SRE-Agent/raw/refs/heads/main/docs/demo/portfolio-demo.webm) · [Verification results](docs/verification/local-verification.json) · [Architecture](docs/architecture.md)
 
 ![Console displaying a cited fixture investigation and explicit limitations](docs/assets/console-demo.png)
 
-The captioned recording uses a synthetic fixture with the deterministic analyst and real console/API/worker/database processes. The separate local-model experiment is documented with its quality limitations. Fresh local checks passed **163 Python tests**, **7 frontend unit tests**, **4 browser flows**, production build, packaging and snapshot restore. These counts are local evidence, not hosted CI or diagnostic-accuracy claims.
+The captioned recording uses a synthetic fixture with the deterministic analyst and real console/API/worker/database processes. The separate local-model experiment is documented with its quality limitations. Local checks on 17 December 2026 passed **199 Python tests**, **9 frontend unit tests** and **4 browser flows**. These counts are local evidence, not hosted CI or diagnostic-accuracy claims.
 
 ## Start here
 
@@ -16,6 +16,7 @@ The captioned recording uses a synthetic fixture with the deterministic analyst 
 | --- | --- |
 | Understand the whole codebase, step by step | [Hinglish walkthrough](docs/codebase-walkthrough.md) |
 | Understand components and trust boundaries | [Architecture](docs/architecture.md) |
+| Put a read-only demo on the internet | [Public demo](docs/public-demo.md) |
 | Present a reliable 3–5 minute demo | [Demo script and recording](docs/portfolio-demo.md) |
 | Run a real local model on live lab telemetry | [Local-model experiment](docs/local-model-investigation.md) |
 | Prepare for interviews | [Questions with answers](docs/interview-guide.md) |
@@ -67,7 +68,9 @@ flowchart LR
 - Read-only Prometheus/Loki evidence, optional Tempo/GitHub/Kubernetes context, local runbooks and scoped historical reports.
 - Persisted call budgets, deadlines, bounded responses, worker leases, cancellation and stage recovery.
 - Ranked hypotheses with actual evidence IDs, contradictions, missing evidence and an insufficient-evidence outcome.
-- Optional OpenAI structured analysis, Jev sufficiency evaluation, Slack MCP and AWS SES adapters.
+- Optional OpenAI analyst, single-pass or as an agent loop, with daily and total spending caps and a labelled fallback to the rules.
+- A side-by-side comparison of the LLM and the rules on the 30 synthetic incidents.
+- Optional Jev sufficiency evaluation, Slack MCP and AWS SES adapters.
 - A separate, disabled-by-default executor supporting only approved local-demo resets.
 
 No production remediation, arbitrary shell execution, hosted SaaS or multi-tenant isolation is provided.

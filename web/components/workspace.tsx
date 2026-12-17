@@ -22,6 +22,7 @@ import {
   State,
   useApi,
 } from "./shared";
+import { useDemoMode } from "./demo-mode";
 
 interface OverviewData {
   counts: {
@@ -188,6 +189,7 @@ export function SetupChecklist({ editable = false }: { editable?: boolean }) {
   );
 }
 export function Overview() {
+  const demo = useDemoMode();
   const { data, error, isLoading, mutate } = useApi<OverviewData>(
     "/console/overview",
     10000,
@@ -230,10 +232,18 @@ export function Overview() {
         title="Your reliability workspace."
         description="Follow incidents from the first signal to an inspectable, evidence-backed assessment."
       >
-        <Link className="button" href="/integrations">
-          Connect source <ArrowUpRight size={14} />
-        </Link>
-        <SampleButton disabled={status.data?.mode !== "fixture"} />
+        {demo ? (
+          <Link className="button" href="/comparison">
+            Compare LLM and rules <ArrowRight size={14} />
+          </Link>
+        ) : (
+          <>
+            <Link className="button" href="/integrations">
+              Connect source <ArrowUpRight size={14} />
+            </Link>
+            <SampleButton disabled={status.data?.mode !== "fixture"} />
+          </>
+        )}
       </Head>
       <State error={error} loading={isLoading} retry={() => void mutate()} />
       <div className="stats">
@@ -248,7 +258,7 @@ export function Overview() {
           </div>
         ))}
       </div>
-      <div className="grid cols2">
+      <div className={demo ? "" : "grid cols2"}>
         <div className="card">
           <div className="cardhead">
             <h2>Recent incidents</h2>
@@ -261,7 +271,7 @@ export function Overview() {
           />
           {incidents.data && <IncidentTable items={incidents.data.items} />}
         </div>
-        <SetupChecklist />
+        {!demo && <SetupChecklist />}
       </div>
       <div className="card space">
         <div className="cardhead">
@@ -415,6 +425,7 @@ export function IncidentList() {
   );
 }
 export function IncidentDetail({ id }: { id: string }) {
+  const demo = useDemoMode();
   const incident = useApi<Incident>(
     `/incidents/${encodeURIComponent(id)}`,
     10000,
@@ -441,27 +452,31 @@ export function IncidentDetail({ id }: { id: string }) {
         title={incident.data?.title || "Incident details"}
         description="Operational state, investigation history and recorded activity."
       >
-        <button
-          className="primary"
-          disabled={busy || active || !incident.data}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              const run = await mutation<Run>(
-                `/incidents/${id}/investigations`,
-                status.data?.mode === "fixture"
-                  ? { scenario: "ambiguous" }
-                  : {},
-              );
-              router.push(`/investigations/${run.id}`);
-            } catch (e) {
-              setError(e instanceof Error ? e.message : "Could not start run");
-              setBusy(false);
-            }
-          }}
-        >
-          Start investigation <ArrowRight size={14} />
-        </button>
+        {!demo && (
+          <button
+            className="primary"
+            disabled={busy || active || !incident.data}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const run = await mutation<Run>(
+                  `/incidents/${id}/investigations`,
+                  status.data?.mode === "fixture"
+                    ? { scenario: "ambiguous" }
+                    : {},
+                );
+                router.push(`/investigations/${run.id}`);
+              } catch (e) {
+                setError(
+                  e instanceof Error ? e.message : "Could not start run",
+                );
+                setBusy(false);
+              }
+            }}
+          >
+            Start investigation <ArrowRight size={14} />
+          </button>
+        )}
       </Head>
       <State
         error={incident.error}
@@ -483,13 +498,15 @@ export function IncidentDetail({ id }: { id: string }) {
           </div>
           <p>{incident.data.symptom}</p>
           <p className="tiny muted">
-            First seen {date(incident.data.detected_at)} · Fixture runs started
-            here use the ambiguous scenario.
+            First seen {date(incident.data.detected_at)}
+            {!demo &&
+              " · Fixture runs started here use the ambiguous scenario."}
           </p>
           <label>
             Incident lifecycle
             <select
               value={incident.data.status}
+              disabled={demo}
               onChange={async (e) => {
                 try {
                   await mutation(

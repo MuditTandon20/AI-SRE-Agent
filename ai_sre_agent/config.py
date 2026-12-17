@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import dotenv_values
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, model_validator
 
 
 class ConfigurationError(ValueError):
@@ -36,6 +36,16 @@ class Settings(BaseModel):
     operator_accounts_file: str | None = None
     openai_api_key: SecretStr | None = None
     openai_model: str = "gpt-6.1-sol"
+    openai_reasoning_effort: Literal["low", "medium", "high"] | None = None
+    # OpenAI only: the model chooses each evidence tool instead of a fixed collection pass.
+    llm_agent_loop: bool = False
+    llm_input_usd_per_mtok: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    llm_output_usd_per_mtok: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    llm_daily_usd_cap: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    llm_total_usd_cap: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    # Anonymous read-only fixture demo; refuses to start with anything riskier configured.
+    public_demo: bool = False
+    demo_replay_minutes: int = Field(default=60, ge=5, le=1440)
     prometheus_url: str = "http://localhost:9090"
     prometheus_profile: Literal["synthetic", "otel_demo"] = "synthetic"
     loki_url: str = "http://localhost:3100"
@@ -86,6 +96,45 @@ class Settings(BaseModel):
     ] = "prefer"
     otel_enabled: bool = False
 
+    @model_validator(mode="after")
+    def safe_combinations(self):
+        prices = (self.llm_input_usd_per_mtok, self.llm_output_usd_per_mtok)
+        caps = (self.llm_daily_usd_cap, self.llm_total_usd_cap)
+        if any(x is not None for x in caps) and None in prices:
+            raise ValueError(
+                "Spending caps require LLM_INPUT_USD_PER_MTOK and LLM_OUTPUT_USD_PER_MTOK"
+            )
+        if self.llm_agent_loop and self.llm_provider not in {"openai", "deterministic"}:
+            raise ValueError("LLM_AGENT_LOOP supports LLM_PROVIDER=openai only")
+        if not self.public_demo:
+            return self
+        if self.execution_mode != "fixture":
+            raise ValueError("PUBLIC_DEMO requires EXECUTION_MODE=fixture")
+        if self.llm_provider not in {"openai", "deterministic"}:
+            raise ValueError("PUBLIC_DEMO supports LLM_PROVIDER openai or deterministic")
+        if self.llm_provider == "openai" and None in caps:
+            raise ValueError("PUBLIC_DEMO requires LLM_DAILY_USD_CAP and LLM_TOTAL_USD_CAP")
+        if not self.api_token:
+            raise ValueError("PUBLIC_DEMO requires API_TOKEN between the console and the API")
+        if self.remediation_enabled or self.executor_url or self.executor_token:
+            raise ValueError("PUBLIC_DEMO requires the executor and remediation to be off")
+        if self.notification_mode != "disabled" or self.decision_provider == "jev":
+            raise ValueError("PUBLIC_DEMO allows no external notifications or decision provider")
+        risky = (
+            "github_token",
+            "kubernetes_token",
+            "kubernetes_url",
+            "slack_mcp_token",
+            "typesafe_api_key",
+            "approver_token",
+            "delivery_token",
+            "operator_accounts_file",
+        )
+        present = [name.upper() for name in risky if getattr(self, name)]
+        if present:
+            raise ValueError("PUBLIC_DEMO must run without: " + ", ".join(present))
+        return self
+
     @classmethod
     def from_env(cls, env_file: str | Path | None = ".env") -> "Settings":
         values = dotenv_values(env_file) if env_file is not None else {}
@@ -95,7 +144,8 @@ class Settings(BaseModel):
             return cls.model_validate(fields)
         except ValidationError as exc:
             details = "; ".join(
-                f"{error['loc'][0].upper()}: {error['msg']}" for error in exc.errors()
+                f"{error['loc'][0].upper() if error['loc'] else 'SETTINGS'}: {error['msg']}"
+                for error in exc.errors()
             )
             raise ConfigurationError(f"Invalid configuration: {details}") from None
 

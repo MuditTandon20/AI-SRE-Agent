@@ -72,13 +72,10 @@ def main():
         store = Store(pool)
         from ai_sre_agent.notifications import dispatch_once
 
+        heartbeat = Path(os.environ.get("WORKER_HEARTBEAT_FILE", ".demo/worker-heartbeat"))
+        heartbeat.parent.mkdir(parents=True, exist_ok=True)
         while not stopped.is_set():
-            Path(os.environ.get("WORKER_HEARTBEAT_FILE", ".demo/worker-heartbeat")).parent.mkdir(
-                parents=True, exist_ok=True
-            )
-            Path(os.environ.get("WORKER_HEARTBEAT_FILE", ".demo/worker-heartbeat")).write_text(
-                str(time.time())
-            )
+            heartbeat.write_text(str(time.time()))
             try:
                 with pool.connection() as conn:
                     conn.execute(

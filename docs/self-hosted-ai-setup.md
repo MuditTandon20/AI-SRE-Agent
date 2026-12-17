@@ -20,6 +20,8 @@ Model calls use `MODEL_TIMEOUT_SECONDS` (default 60), bounded by the remaining i
 
 Set `OPENAI_API_KEY` privately on API and worker processes. In the console choose OpenAI/model and explicitly acknowledge external inference. Actual investigations send bounded, redacted evidence to the configured provider. Redaction is best effort, not proof that arbitrary source content contains no sensitive information.
 
-Refusal, incomplete responses, invalid schema/citations and timeouts fail validation or yield an explicit insufficient-evidence report. No model-driven tool calls or paid fallback are enabled. To revert, activate the deterministic baseline.
+An invalid schema or citation yields an explicit insufficient-evidence report. If the provider is unavailable, refuses, times out or hits a limit, the deterministic baseline writes the report, names itself as the provider and says why. There is no fallback to a paid provider.
+
+`LLM_AGENT_LOOP=true` lets the OpenAI model choose which read-only evidence tool to call next. `LLM_DAILY_USD_CAP` and `LLM_TOTAL_USD_CAP` stop spending, and need the model's current prices in `LLM_INPUT_USD_PER_MTOK` and `LLM_OUTPUT_USD_PER_MTOK`. See [public demo](public-demo.md). To revert, activate the deterministic baseline.
 
 Credentials remain deployment-managed. API responses expose configuration presence, not secret values. There is no browser credential editor, runtime installer, GPU detector, model hardware-fit guarantee or enterprise identity integration.

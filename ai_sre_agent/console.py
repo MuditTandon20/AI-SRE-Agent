@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ai_sre_agent.connectors import ConnectorError, Connectors
 from ai_sre_agent.domain import Report, utcnow
+from ai_sre_agent.incidents import SCOPE_PATTERN
 from ai_sre_agent.providers import CompatibleProvider, OpenAIProvider, deterministic_analysis
 from ai_sre_agent.safety import Budget, BudgetExceeded, authorize, redact
 from ai_sre_agent.store import QueueFull, Store
@@ -33,6 +34,16 @@ def benchmark_results(request: Request):
             "SELECT id,body,created_at FROM benchmark_summaries ORDER BY created_at DESC LIMIT 100"
         ).fetchall()
     return {"items": [{"id": r["id"], "created_at": r["created_at"], **r["body"]} for r in rows]}
+
+
+@router.get("/console/comparison")
+def analyst_comparison(request: Request):
+    from ai_sre_agent.comparison import compare
+    from ai_sre_agent.spend import spend_view
+
+    settings = request.app.state.settings
+    with request.app.state.pool.connection() as conn:
+        return {**compare(conn, settings), "spend": spend_view(conn, settings)}
 
 
 @router.get("/console/dependencies")
@@ -127,6 +138,10 @@ def diagnose(settings, config, pool=None):
             if config.provider != "deterministic"
             else None
         )
+        if provider and pool is not None:
+            from ai_sre_agent.spend import SpendLedger
+
+            provider.spend = SpendLedger(pool, candidate)
 
         def analyze(items):
             if provider:
@@ -172,7 +187,7 @@ def diagnose(settings, config, pool=None):
         {
             "name": "Model tool calling",
             "status": "unavailable",
-            "detail": "Tools are orchestrated by the bounded backend; this adapter does not enable model tool calls.",
+            "detail": "Not tested here. Only the OpenAI analyst with LLM_AGENT_LOOP=true lets the model choose read-only evidence tools.",
         }
     )
     return {
@@ -234,15 +249,20 @@ def console_status(request: Request):
     settings = effective_settings(request.app.state.pool, request.app.state.settings)
     with request.app.state.pool.connection() as conn:
         worker = conn.execute("SELECT max(seen_at) FROM worker_heartbeats").fetchone()[0]
+    ai = ai_view(settings)
+    if settings.public_demo:
+        ai = {key: ai[key] for key in ("provider", "model", "health", "runtime")}
     return {
         "api": "healthy",
         "database": "healthy",
+        "public_demo": settings.public_demo,
+        "agent_loop": settings.llm_agent_loop and settings.llm_provider == "openai",
         "worker": "unknown"
         if worker is None
         else ("healthy" if (utcnow() - worker).total_seconds() < 180 else "degraded"),
         "worker_last_seen": worker,
         "mode": settings.execution_mode,
-        "ai": ai_view(settings),
+        "ai": ai,
         "notifications": settings.notification_mode,
         "remediation": "local-demo only" if settings.remediation_enabled else "disabled",
         "retention_days": settings.retention_days,
@@ -433,8 +453,8 @@ def services(request: Request):
 
 
 class ConnectorTest(BaseModel):
-    service: str = Field(default="demo-service", pattern=r"^[a-zA-Z0-9_.:-]{1,100}$")
-    environment: str = Field(default="local", pattern=r"^[a-zA-Z0-9_.:-]{1,100}$")
+    service: str = Field(default="demo-service", pattern=SCOPE_PATTERN)
+    environment: str = Field(default="local", pattern=SCOPE_PATTERN)
 
 
 @router.post("/console/connectors/{name}/test")
