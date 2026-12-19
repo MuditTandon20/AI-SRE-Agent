@@ -4,14 +4,15 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+from ai_sre_agent import agent
 from ai_sre_agent.app import create_app
 from ai_sre_agent.config import ConfigurationError, Settings
 from ai_sre_agent.connectors import ConnectorError, Connectors
 from ai_sre_agent.domain import Report
 from ai_sre_agent.fixture_evidence import TOOLS, observation
 from ai_sre_agent.migrate import apply_migrations
-from ai_sre_agent.providers import SIGNATURES, OpenAIProvider
-from ai_sre_agent.public_demo import KEEP_RUNS, readable, tick
+from ai_sre_agent.providers import SIGNATURES, GroqProvider, OpenAIProvider
+from ai_sre_agent.public_demo import KEEP_RUNS, readable, run_batch, tick
 from ai_sre_agent.safety import BudgetExceeded
 from ai_sre_agent.scenarios import scenario_names
 from ai_sre_agent.spend import SpendLedger, usage_cost
@@ -123,7 +124,7 @@ def test_model_chooses_tools_then_submits_with_cost_and_baseline(demo):
     report = Report.model_validate(store.report(run_id))
     usage = report.usage["provider_usage"]
     assert report.provider == "openai" and report.model == "test-model"
-    assert report.prompt_version == "agent-1"
+    assert report.prompt_version == "agent-2"
     assert [step["tool"] for step in usage["steps"]] == ["query_metrics", "query_logs"]
     assert usage["steps"][0]["reason"] == "Check query_metrics"
     assert [e.source for e in report.evidence] == ["fixture:query_metrics", "fixture:logs"]
@@ -408,3 +409,199 @@ def test_safe_public_demo_starts(monkeypatch):
     for name, value in BASE.items():
         monkeypatch.setenv(name, value)
     assert Settings.from_env(None).public_demo
+
+
+def groq_settings(settings):
+    settings.llm_provider = "groq"
+    settings.llm_agent_loop = True
+    settings.groq_api_key = SecretStr("test-key")
+    settings.openai_model = "openai/gpt-oss-20b"
+    return settings
+
+
+class FakeGroq:
+    """Answers the chat endpoint from a script of actions or errors."""
+
+    timeout = 10
+
+    def __init__(self, script, analysis=None, headers=None):
+        self.script, self.analysis = list(script), analysis
+        self.bodies, self.response_headers = [], headers or {}
+
+    def json(self, method, url, *, params=None, headers=None, body=None):
+        assert (method, url) == ("POST", "https://api.groq.com/openai/v1/chat/completions")
+        self.bodies.append(json.loads(json.dumps(body)))
+        # Groq rejects tools next to structured outputs, and fields it does not know.
+        assert not {"tools", "tool_choice", "store", "include"} & set(body)
+        assert body["response_format"]["json_schema"]["strict"] is True
+        step = self.script.pop(0)
+        if step.startswith("HTTP"):
+            raise ConnectorError(step)
+        details = {"reason": f"Check {step}"}
+        if step == "conclude":
+            parts = body["messages"][1]["content"].split("(data):\n")[1:]
+            evidence = [e for x in parts for e in json.JSONDecoder().raw_decode(x)[0]["evidence"]]
+            details = self.analysis(evidence)
+        reply = json.dumps({"next": {"action": step, "details": details}})
+        return {
+            "choices": [{"finish_reason": "stop", "message": {"content": reply}}],
+            "usage": {"prompt_tokens": 1000, "completion_tokens": 200, "total_tokens": 1200},
+        }
+
+
+def offered_actions(body):
+    following = body["response_format"]["json_schema"]["schema"]["properties"]["next"]
+    shapes = following.get("anyOf", [following])
+    return [shape["properties"]["action"]["enum"][0] for shape in shapes]
+
+
+def groq_choose(settings, api, available):
+    return agent.choose(
+        GroqProvider(groq_settings(settings), api),
+        agent.opening({"title": "Checkout slow"}),
+        available,
+        [],
+        final=False,
+        closed_labels=True,
+    )
+
+
+def test_groq_waits_out_the_minute_limit_but_not_the_daily_one(settings, monkeypatch):
+    waits = []
+    monkeypatch.setattr("ai_sre_agent.providers.time.sleep", waits.append)
+    api = FakeGroq(["HTTP 429", "logs"], headers={"Retry-After": "7"})
+    call, arguments, _, usage = groq_choose(settings, api, ["query_logs", "query_metrics"])
+    assert (call["name"], arguments) == ("query_logs", {"reason": "Check logs"})
+    assert usage == USAGE and waits == [7.5]
+    assert offered_actions(api.bodies[0]) == ["logs", "metrics", "conclude"]
+    # A daily limit asks for a much longer wait; give up so the rules can answer.
+    api = FakeGroq(["HTTP 429"], headers={"retry-after": "3000"})
+    with pytest.raises(ConnectorError, match="HTTP 429"):
+        groq_choose(settings, api, ["query_logs"])
+    assert len(api.bodies) == 1 and waits == [7.5]
+
+
+def test_groq_retries_a_malformed_reply_once(settings):
+    api = FakeGroq(["HTTP 400", "logs"])
+    assert groq_choose(settings, api, ["query_logs"])[0]["name"] == "query_logs"
+    api = FakeGroq(["HTTP 400", "HTTP 400", "logs"])
+    with pytest.raises(ConnectorError, match="HTTP 400"):
+        groq_choose(settings, api, ["query_logs"])
+    assert len(api.bodies) == 2
+
+
+@pytest.mark.integration
+def test_groq_agent_loop_records_a_full_investigation(demo):
+    _, store, conn, settings = demo
+    groq_settings(settings)
+    settings.llm_daily_call_cap = 50
+    api = FakeGroq(["metrics", "HTTP 400", "logs", "conclude"], pool_exhaustion)
+    assert run_batch(store.pool, settings, 1, connectors=Connectors(settings, http=api)) == 1
+    body = conn.execute("SELECT body FROM reports").fetchone()[0]
+    assert body["provider"] == "groq"
+    assert body["analysis"]["hypotheses"][0]["cause"] == "database pool exhaustion"
+    # A source cannot be asked for twice, and the rejected reply counts towards the cap.
+    assert "metrics" in offered_actions(api.bodies[0])
+    assert "metrics" not in offered_actions(api.bodies[1])
+    assert conn.execute("SELECT calls FROM llm_spend").fetchone()[0] == 4
+
+
+@pytest.mark.integration
+def test_groq_must_conclude_when_the_call_budget_is_used(demo):
+    _, store, _, settings = demo
+    groq_settings(settings)
+    settings.llm_daily_call_cap, settings.max_model_calls = 50, 2
+    api = FakeGroq(["logs", "conclude"], pool_exhaustion)
+    assert run_batch(store.pool, settings, 1, connectors=Connectors(settings, http=api)) == 1
+    assert offered_actions(api.bodies[1]) == ["conclude"]
+    assert "conclude now" in api.bodies[1]["messages"][0]["content"]
+
+
+@pytest.mark.integration
+def test_daily_request_cap_stops_calls_without_prices(demo):
+    client, store, conn, settings = demo
+    settings.llm_input_usd_per_mtok = settings.llm_output_usd_per_mtok = None
+    settings.llm_daily_usd_cap = settings.llm_total_usd_cap = None
+    settings.llm_daily_call_cap = 2
+    groq_settings(settings)
+    ledger = SpendLedger(store.pool, settings)
+    for _ in range(2):
+        ledger.settle(ledger.reserve({"input": "x"}), USAGE)
+    with pytest.raises(BudgetExceeded, match="request cap"):
+        ledger.reserve({"input": "x"})
+    spend = client.get("/console/comparison").json()["spend"]
+    assert (spend["today_calls"], spend["daily_call_cap"]) == (2, 2)
+
+
+def test_public_groq_demo_needs_a_request_cap(monkeypatch):
+    for name in Settings.model_fields:
+        monkeypatch.delenv(name.upper(), raising=False)
+    for name, value in {**BASE, "LLM_PROVIDER": "groq"}.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(ConfigurationError, match="LLM_DAILY_CALL_CAP"):
+        Settings.from_env(None)
+    monkeypatch.setenv("LLM_DAILY_CALL_CAP", "90")
+    assert Settings.from_env(None).llm_provider == "groq"
+
+
+@pytest.mark.integration
+def test_scheduled_batch_runs_unanswered_incidents_first_and_respects_the_cap(demo):
+    client, store, conn, settings = demo
+    settings.demo_runner = "scheduled"
+    settings.llm_daily_call_cap = 20
+
+    def batch(size, **kwargs):
+        api = FakeOpenAI(["query_logs", "submit_analysis"] * size, pool_exhaustion, **kwargs)
+        return run_batch(store.pool, settings, size, connectors=Connectors(settings, http=api))
+
+    assert batch(2) == 2
+    first = {row[0] for row in conn.execute("SELECT incident_id FROM investigations")}
+    assert batch(1) == 1
+    assert conn.execute("SELECT count(DISTINCT incident_id) FROM investigations").fetchone()[0] == 3
+    # Six requests used; one incident may need six, so only two of five fit under 20.
+    assert batch(5) == 2
+    # Ten used: one more fits. Then fewer than six remain and nothing is queued.
+    assert batch(5) == 1
+    settings.llm_daily_call_cap = 14
+    assert batch(5) == 0
+    # A failed model run stays first in line for the next batch.
+    settings.llm_daily_call_cap = 100
+    conn.execute("DELETE FROM investigations")
+    for incident in conn.execute("SELECT id FROM incidents").fetchall():
+        if incident[0] not in first:
+            store.enqueue(incident[0], settings, "high_cpu")
+    conn.execute("UPDATE investigations SET status='completed'")
+    conn.execute(
+        'INSERT INTO reports(investigation_id,incident_id,body) SELECT id,incident_id,\'{"provider":"openai"}\' '
+        "FROM investigations"
+    )
+    assert batch(2) == 2
+    latest = conn.execute(
+        "SELECT incident_id FROM investigations ORDER BY created_at DESC LIMIT 2"
+    ).fetchall()
+    assert {row[0] for row in latest} == first
+    status = client.get("/console/status").json()
+    assert status["worker"] == "healthy"
+
+
+@pytest.mark.integration
+def test_internet_facing_api_protects_its_probes(demo):
+    client, _, conn, settings = demo
+    settings.demo_runner = "scheduled"
+    conn.execute(
+        "INSERT INTO worker_heartbeats(worker_id,seen_at) VALUES ('x',now()-interval '2 hours')"
+    )
+    assert client.get("/console/status").json()["worker"] == "healthy"
+    settings.demo_runner = "service"
+    assert client.get("/console/status").json()["worker"] == "degraded"
+    settings.demo_runner = "scheduled"
+    client.headers.pop("Authorization")
+    assert client.get("/health").status_code == 200
+    for path in ["/ready", "/metrics", "/console/comparison"]:
+        assert client.get(path).status_code == 401, path
+
+
+def test_hosted_database_settings_verify_the_server(settings):
+    settings.postgres_sslrootcert = "certifi"
+    settings.postgres_sslmode = "verify-full"
+    assert settings.connection_kwargs()["sslrootcert"].endswith("cacert.pem")

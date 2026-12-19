@@ -2,13 +2,13 @@
 
 Self-hosted incident investigation for developers: receive an alert, gather bounded operational evidence, and produce an inspectable report with hypotheses and uncertainty.
 
-**Development status:** a working local application with a Next.js console, FastAPI API, PostgreSQL queue and LangGraph worker. The default analyst is a deterministic signature baseline. Ollama/vLLM local inference, OpenAI reasoning and Jev decisions are optional adapters. With OpenAI, an optional agent loop lets the model choose which read-only evidence tool to call next, within fixed call, time and spending limits. This is not a production-ready release. See [implementation status](docs/implementation-status.md) for verified behavior and outstanding gates.
+**Development status:** a working local application with a Next.js console, FastAPI API, PostgreSQL queue and LangGraph worker. The default analyst is a deterministic signature baseline. Ollama/vLLM local inference, OpenAI reasoning and Jev decisions are optional adapters. With OpenAI or Groq, an optional agent loop lets the model choose which read-only evidence tool to call next, within fixed call, time and spending limits. This is not a production-ready release. See [implementation status](docs/implementation-status.md) for verified behavior and outstanding gates.
 
 [Watch the 3 minute 20 second demo](https://github.com/MuditTandon20/AI-SRE-Agent/raw/refs/heads/main/docs/demo/portfolio-demo.webm) · [Verification results](docs/verification/local-verification.json) · [Architecture](docs/architecture.md)
 
 ![Console displaying a cited fixture investigation and explicit limitations](docs/assets/console-demo.png)
 
-The captioned recording uses a synthetic fixture with the deterministic analyst and real console/API/worker/database processes. The separate local-model experiment is documented with its quality limitations. Local checks on 17 December 2026 passed **199 Python tests**, **9 frontend unit tests** and **4 browser flows**. These counts are local evidence, not hosted CI or diagnostic-accuracy claims.
+The captioned recording uses a synthetic fixture with the deterministic analyst and real console/API/worker/database processes. The separate local-model experiment is documented with its quality limitations. Local checks on 17 December 2026 passed **208 Python tests**, **9 frontend unit tests** and **4 browser flows**. These counts are local evidence, not hosted CI or diagnostic-accuracy claims.
 
 ## Start here
 
@@ -16,7 +16,7 @@ The captioned recording uses a synthetic fixture with the deterministic analyst 
 | --- | --- |
 | Understand the whole codebase, step by step | [Hinglish walkthrough](docs/codebase-walkthrough.md) |
 | Understand components and trust boundaries | [Architecture](docs/architecture.md) |
-| Put a read-only demo on the internet | [Public demo](docs/public-demo.md) |
+| Put a read-only demo on the internet | [Free hosting without a card](docs/hosted-demo.md) or [one VM](docs/public-demo.md) |
 | Present a reliable 3–5 minute demo | [Demo script and recording](docs/portfolio-demo.md) |
 | Run a real local model on live lab telemetry | [Local-model experiment](docs/local-model-investigation.md) |
 | Prepare for interviews | [Questions with answers](docs/interview-guide.md) |

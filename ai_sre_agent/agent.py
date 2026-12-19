@@ -11,7 +11,7 @@ from ai_sre_agent.domain import Analysis
 from ai_sre_agent.providers import INSTRUCTIONS, SIGNATURES, analysis_schema
 from ai_sre_agent.safety import redact
 
-PROMPT_VERSION = "agent-1"
+PROMPT_VERSION = "agent-2"
 SUBMIT = "submit_analysis"
 
 DESCRIPTIONS = {
@@ -26,9 +26,9 @@ DESCRIPTIONS = {
 
 AGENT_INSTRUCTIONS = (
     INSTRUCTIONS.replace("Return only the requested JSON object. ", "")
-    + " You start with no evidence. Call one evidence tool at a time, choosing the one most"
+    + " You start with no evidence. Request one evidence source at a time, choosing the one most"
     " likely to confirm or rule out your current best explanation, and stop as soon as the"
-    f" evidence is sufficient. Finish by calling {SUBMIT}. Support each hypothesis with at"
+    f" evidence is sufficient. Finish with {SUBMIT}. Support each hypothesis with at"
     " least one metrics, logs, traces or infrastructure item. If sources contradict each"
     " other, or nothing identifies a specific cause, submit insufficient_evidence."
 )

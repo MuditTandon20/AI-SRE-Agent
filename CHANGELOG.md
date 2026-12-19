@@ -4,6 +4,8 @@
 
 ### Public demo and LLM agent loop (December 2026)
 
+- Add Groq as an agent-loop provider and `LLM_DAILY_CALL_CAP` for free plans limited by requests a day. Groq replies use strict structured outputs, because its tool calls are not held to a schema.
+- Add a hosted demo on free plans: Vercel configuration, a Neon setup script and a scheduled GitHub Actions runner.
 - Add an OpenAI agent loop (`LLM_AGENT_LOOP`): the model picks one read-only evidence tool per turn, within persisted call, time and spending limits. Steps and reasons are stored in the report.
 - Add daily and total spending caps, reserved in PostgreSQL before each request (migration 007).
 - If the OpenAI or local model is unavailable or a limit is reached, the rules baseline now writes the report and the report says so. Previously the run abstained.

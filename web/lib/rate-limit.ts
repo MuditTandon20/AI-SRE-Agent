@@ -1,5 +1,5 @@
-// Fixed one-minute windows held in this server's memory. The public demo runs one console
-// process; a second replica would need a shared store.
+// Fixed one-minute windows held in this server's memory. Exact with one console process; on
+// serverless hosting each instance counts separately, so there it only slows abuse down.
 const windowMs = 60_000;
 const maxClients = 10_000;
 let windowStart = 0;

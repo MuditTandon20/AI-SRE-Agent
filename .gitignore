@@ -226,6 +226,7 @@ artifacts/
 node_modules/
 .next/
 *.tsbuildinfo
+.env.local
 web/.env.local
 web/playwright-report/
 web/test-results/
@@ -234,3 +235,4 @@ web/next-env.d.ts
 /output/
 !web/lib/
 !web/lib/**
+.neon

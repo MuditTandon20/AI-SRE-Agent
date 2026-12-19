@@ -27,25 +27,30 @@ class Settings(BaseModel):
     approver_token: SecretStr | None = None
     webhook_token: SecretStr | None = None
     execution_mode: Literal["fixture", "live"] = "fixture"
-    llm_provider: Literal["deterministic", "openai", "ollama", "vllm", "custom_endpoint"] = (
-        "deterministic"
-    )
+    llm_provider: Literal[
+        "deterministic", "openai", "groq", "ollama", "vllm", "custom_endpoint"
+    ] = "deterministic"
     inference_url: str | None = None
     inference_api_key: SecretStr | None = None
     provider_requests_per_minute: int = Field(default=30, ge=1, le=10000)
     operator_accounts_file: str | None = None
     openai_api_key: SecretStr | None = None
+    groq_api_key: SecretStr | None = None
     openai_model: str = "gpt-6.1-sol"
     openai_reasoning_effort: Literal["low", "medium", "high"] | None = None
-    # OpenAI only: the model chooses each evidence tool instead of a fixed collection pass.
+    # OpenAI and Groq only: the model chooses each evidence tool instead of a fixed collection pass.
     llm_agent_loop: bool = False
-    llm_input_usd_per_mtok: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    llm_output_usd_per_mtok: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    llm_input_usd_per_mtok: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    llm_output_usd_per_mtok: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     llm_daily_usd_cap: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     llm_total_usd_cap: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    # For free plans limited by requests a day rather than by price.
+    llm_daily_call_cap: int | None = Field(default=None, ge=0, le=100000)
     # Anonymous read-only fixture demo; refuses to start with anything riskier configured.
     public_demo: bool = False
     demo_replay_minutes: int = Field(default=60, ge=5, le=1440)
+    # "scheduled": a cron job runs the demo, and the API itself is reachable from the internet.
+    demo_runner: Literal["service", "scheduled"] = "service"
     prometheus_url: str = "http://localhost:9090"
     prometheus_profile: Literal["synthetic", "otel_demo"] = "synthetic"
     loki_url: str = "http://localhost:3100"
@@ -94,6 +99,8 @@ class Settings(BaseModel):
     postgres_sslmode: Literal[
         "disable", "allow", "prefer", "require", "verify-ca", "verify-full"
     ] = "prefer"
+    # A CA file, or "certifi" for the bundled public CAs that hosted databases use.
+    postgres_sslrootcert: str | None = None
     otel_enabled: bool = False
 
     @model_validator(mode="after")
@@ -104,14 +111,16 @@ class Settings(BaseModel):
             raise ValueError(
                 "Spending caps require LLM_INPUT_USD_PER_MTOK and LLM_OUTPUT_USD_PER_MTOK"
             )
-        if self.llm_agent_loop and self.llm_provider not in {"openai", "deterministic"}:
-            raise ValueError("LLM_AGENT_LOOP supports LLM_PROVIDER=openai only")
+        if self.llm_agent_loop and self.llm_provider not in {"openai", "groq", "deterministic"}:
+            raise ValueError("LLM_AGENT_LOOP supports LLM_PROVIDER openai or groq only")
         if not self.public_demo:
             return self
         if self.execution_mode != "fixture":
             raise ValueError("PUBLIC_DEMO requires EXECUTION_MODE=fixture")
-        if self.llm_provider not in {"openai", "deterministic"}:
-            raise ValueError("PUBLIC_DEMO supports LLM_PROVIDER openai or deterministic")
+        if self.llm_provider not in {"openai", "groq", "deterministic"}:
+            raise ValueError("PUBLIC_DEMO supports LLM_PROVIDER openai, groq or deterministic")
+        if self.llm_provider == "groq" and self.llm_daily_call_cap is None:
+            raise ValueError("PUBLIC_DEMO requires LLM_DAILY_CALL_CAP with LLM_PROVIDER=groq")
         if self.llm_provider == "openai" and None in caps:
             raise ValueError("PUBLIC_DEMO requires LLM_DAILY_USD_CAP and LLM_TOTAL_USD_CAP")
         if not self.api_token:
@@ -150,7 +159,13 @@ class Settings(BaseModel):
             raise ConfigurationError(f"Invalid configuration: {details}") from None
 
     def connection_kwargs(self) -> dict:
+        root = self.postgres_sslrootcert
+        if root == "certifi":
+            import certifi
+
+            root = certifi.where()
         return {
+            **({"sslrootcert": root} if root else {}),
             "host": self.postgres_host,
             "port": self.postgres_port,
             "dbname": self.postgres_db,

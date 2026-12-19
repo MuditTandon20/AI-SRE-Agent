@@ -1,15 +1,18 @@
 """Anonymous read-only demo: route policy, fixture seeding and scheduled replays.
 
 Visitors can only read. Investigations are started here on a timer, never by a request,
-so traffic cannot trigger model spending. Run with python -m ai_sre_agent.public_demo.
+so traffic cannot trigger model spending. Run with python -m ai_sre_agent.public_demo, or
+with --once from a cron job, which also investigates what it queued.
 """
 
+import argparse
 import logging
 import os
 import re
 import signal
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import psycopg
@@ -18,7 +21,9 @@ from ai_sre_agent.config import ConfigurationError, Settings
 from ai_sre_agent.database import create_pool
 from ai_sre_agent.migrate import check_schema
 from ai_sre_agent.scenarios import scenario_names
+from ai_sre_agent.spend import spend_view
 from ai_sre_agent.store import QueueFull, Store
+from ai_sre_agent.worker import run_once
 
 logger = logging.getLogger("ai_sre_agent.public_demo")
 
@@ -79,11 +84,12 @@ def prune(conn):
     )
 
 
-def tick(pool, settings, *, starting=False):
+def tick(pool, settings, *, starting=False, batch=None):
     """Queue incidents that never ran, otherwise replay the one that ran longest ago.
 
     At startup also queue incidents with no LLM report yet, so adding a model key or
-    recovering from an outage does not take 30 replay intervals to show.
+    recovering from an outage does not take 30 replay intervals to show. With a batch,
+    queue exactly that many: first incidents without an LLM report, then the oldest.
     """
     with pool.connection() as conn:
         with conn.transaction():
@@ -113,13 +119,57 @@ def tick(pool, settings, *, starting=False):
         if incident not in last_run or (missing and incident not in answered)
     ]
     due = new or [min(incidents, key=lambda incident: last_run[incident])]
+    if batch is not None:
+        never = datetime.min.replace(tzinfo=timezone.utc)
+        ordered = sorted(
+            incidents, key=lambda incident: (incident in answered, last_run.get(incident, never))
+        )
+        due = ordered[:batch]
     store = Store(pool)
     for incident in due:
         store.enqueue(incident, settings, incidents[incident])
     return len(due)
 
 
+def affordable(pool, settings, batch):
+    """Shrink a batch to what the daily request cap allows in the worst case."""
+    if settings.llm_provider == "deterministic" or settings.llm_daily_call_cap is None:
+        return batch
+    with pool.connection() as conn:
+        used = spend_view(conn, settings)["today_calls"]
+    remaining = settings.llm_daily_call_cap - used
+    return max(0, min(batch, remaining // settings.max_model_calls))
+
+
+def beat(pool):
+    with pool.connection() as conn:
+        conn.execute(
+            "INSERT INTO worker_heartbeats(worker_id) VALUES ('scheduled-demo') "
+            "ON CONFLICT(worker_id) DO UPDATE SET seen_at=now()"
+        )
+
+
+def run_batch(pool, settings, batch, *, seconds=1200, connectors=None):
+    """One cron run: queue a batch, then investigate until the queue or the time is used up."""
+    beat(pool)
+    size = affordable(pool, settings, batch)
+    if not size:
+        logger.info("demo_skipped reason=daily_request_cap")
+        return 0
+    tick(pool, settings, batch=size)
+    store, completed, deadline = Store(pool), 0, time.monotonic() + seconds
+    while time.monotonic() < deadline and run_once(store, settings, connectors):
+        completed += 1
+    beat(pool)
+    logger.info("demo_batch processed=%s", completed)
+    return completed
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--once", action="store_true", help="run one batch and exit")
+    parser.add_argument("--batch", type=int, default=3, choices=range(1, 31), metavar="1-30")
+    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     try:
         settings = Settings.from_env()
@@ -127,6 +177,13 @@ def main():
         raise SystemExit(str(exc)) from None
     if not settings.public_demo:
         raise SystemExit("Set PUBLIC_DEMO=true; this service seeds and prunes demo data")
+    if args.once:
+        with create_pool(settings) as pool:
+            pool.wait(settings.database_startup_timeout_seconds)
+            with pool.connection() as conn:
+                check_schema(conn)
+            run_batch(pool, settings, args.batch)
+        return
     stopped = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stopped.set())

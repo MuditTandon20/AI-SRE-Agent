@@ -528,7 +528,7 @@ def investigate(job, store, settings, connectors=None):
 
     for name, node in [("collect", collect), ("analyze", analyze), ("report", report)]:
         builder.add_node(name, traced(name, node))
-    if settings.llm_agent_loop and settings.llm_provider == "openai":
+    if settings.llm_agent_loop and settings.llm_provider in {"openai", "groq"}:
         builder.add_node("decide", traced("decide", decide))
         builder.add_node("act", traced("act", act))
         builder.add_edge(START, "decide")
