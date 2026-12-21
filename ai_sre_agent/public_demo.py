@@ -149,16 +149,21 @@ def beat(pool):
         )
 
 
-def run_batch(pool, settings, batch, *, seconds=1200, connectors=None):
-    """One cron run: queue a batch, then investigate until the queue or the time is used up."""
+def run_batch(pool, settings, batch, *, seconds=1800, connectors=None, clock=time.monotonic):
+    """One cron run: queue a batch, then investigate until the queue or the time is used up.
+
+    A job starts only if its whole time budget fits before the deadline. A job cut off by the
+    host would fail for good on its next claim, because its deadline counts from the first start.
+    """
     beat(pool)
     size = affordable(pool, settings, batch)
     if not size:
         logger.info("demo_skipped reason=daily_request_cap")
         return 0
     tick(pool, settings, batch=size)
-    store, completed, deadline = Store(pool), 0, time.monotonic() + seconds
-    while time.monotonic() < deadline and run_once(store, settings, connectors):
+    store, completed = Store(pool), 0
+    last_start = clock() + seconds - (settings.investigation_seconds + 30)
+    while clock() <= last_start and run_once(store, settings, connectors):
         completed += 1
     beat(pool)
     logger.info("demo_batch processed=%s", completed)

@@ -22,7 +22,8 @@ jobs:
   investigate:
     if: vars.DEMO_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # A batch finishes within 30 minutes; the rest is room for setup.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:

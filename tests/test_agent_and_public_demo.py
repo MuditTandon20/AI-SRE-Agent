@@ -585,6 +585,19 @@ def test_scheduled_batch_runs_unanswered_incidents_first_and_respects_the_cap(de
 
 
 @pytest.mark.integration
+def test_scheduled_batch_starts_no_job_that_could_outlast_the_run(demo):
+    _, store, conn, settings = demo
+    settings.investigation_seconds = 600
+    clock = iter([0.0, 570.0, 571.0]).__next__
+    api = FakeOpenAI(["query_logs", "submit_analysis"] * 3, pool_exhaustion)
+    connectors = Connectors(settings, http=api)
+    # 1200 s minus a full 630 s job leaves 570 s in which a job may still start.
+    assert run_batch(store.pool, settings, 3, seconds=1200, connectors=connectors, clock=clock) == 1
+    queued = conn.execute("SELECT count(*) FROM investigations WHERE status='queued'").fetchone()
+    assert queued[0] == 2
+
+
+@pytest.mark.integration
 def test_internet_facing_api_protects_its_probes(demo):
     client, _, conn, settings = demo
     settings.demo_runner = "scheduled"
