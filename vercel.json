@@ -4,7 +4,7 @@
   "regions": ["iad1"],
   "functions": {
     "main.py": {
-      "maxDuration": 60,
+      "maxDuration": 300,
       "excludeFiles": "{web/**,node_modules/**,neon.ts,package.json,package-lock.json,tests/**,docs/**,infra/**,scripts/**,examples/**,artifacts/**,.github/**}"
     }
   }

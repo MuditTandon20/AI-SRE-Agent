@@ -16,6 +16,7 @@ The captioned recording uses a synthetic fixture with the deterministic analyst 
 | --- | --- |
 | Understand the whole codebase, step by step | [Hinglish walkthrough](docs/codebase-walkthrough.md) |
 | Understand components and trust boundaries | [Architecture](docs/architecture.md) |
+| Send your own alerts to the hosted agent (invite only) | [Use it on your system](docs/use-on-your-system.md) |
 | Put a read-only demo on the internet | [Free hosting without a card](docs/hosted-demo.md) or [one VM](docs/public-demo.md) |
 | Present a reliable 3–5 minute demo | [Demo script and recording](docs/portfolio-demo.md) |
 | Run a real local model on live lab telemetry | [Local-model experiment](docs/local-model-investigation.md) |

@@ -22,7 +22,7 @@ import {
   State,
   useApi,
 } from "./shared";
-import { useDemoMode } from "./demo-mode";
+import { useDemoMode, useMember } from "./demo-mode";
 
 interface OverviewData {
   counts: {
@@ -190,6 +190,7 @@ export function SetupChecklist({ editable = false }: { editable?: boolean }) {
 }
 export function Overview() {
   const demo = useDemoMode();
+  const member = useMember();
   const { data, error, isLoading, mutate } = useApi<OverviewData>(
     "/console/overview",
     10000,
@@ -232,7 +233,11 @@ export function Overview() {
         title="Your reliability workspace."
         description="Follow incidents from the first signal to an inspectable, evidence-backed assessment."
       >
-        {demo ? (
+        {member ? (
+          <Link className="button" href="/setup">
+            Connect alerts <ArrowRight size={14} />
+          </Link>
+        ) : demo ? (
           <Link className="button" href="/comparison">
             Compare LLM and rules <ArrowRight size={14} />
           </Link>
@@ -426,6 +431,7 @@ export function IncidentList() {
 }
 export function IncidentDetail({ id }: { id: string }) {
   const demo = useDemoMode();
+  const member = useMember();
   const incident = useApi<Incident>(
     `/incidents/${encodeURIComponent(id)}`,
     10000,
@@ -452,19 +458,23 @@ export function IncidentDetail({ id }: { id: string }) {
         title={incident.data?.title || "Incident details"}
         description="Operational state, investigation history and recorded activity."
       >
-        {!demo && (
+        {(!demo || member) && (
           <button
             className="primary"
             disabled={busy || active || !incident.data}
             onClick={async () => {
               setBusy(true);
               try {
-                const run = await mutation<Run>(
-                  `/incidents/${id}/investigations`,
-                  status.data?.mode === "fixture"
-                    ? { scenario: "ambiguous" }
-                    : {},
-                );
+                const run = member
+                  ? await mutation<Run>(
+                      `/workspace/incidents/${id}/investigate`,
+                    )
+                  : await mutation<Run>(
+                      `/incidents/${id}/investigations`,
+                      status.data?.mode === "fixture"
+                        ? { scenario: "ambiguous" }
+                        : {},
+                    );
                 router.push(`/investigations/${run.id}`);
               } catch (e) {
                 setError(
@@ -474,7 +484,8 @@ export function IncidentDetail({ id }: { id: string }) {
               }
             }}
           >
-            Start investigation <ArrowRight size={14} />
+            {member ? "Investigate again" : "Start investigation"}{" "}
+            <ArrowRight size={14} />
           </button>
         )}
       </Head>
@@ -506,7 +517,7 @@ export function IncidentDetail({ id }: { id: string }) {
             Incident lifecycle
             <select
               value={incident.data.status}
-              disabled={demo}
+              disabled={demo && !member}
               onChange={async (e) => {
                 try {
                   await mutation(

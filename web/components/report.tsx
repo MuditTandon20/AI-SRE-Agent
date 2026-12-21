@@ -19,7 +19,7 @@ import {
   runLabel,
   safeSource,
 } from "@/lib/schemas";
-import { useDemoMode } from "./demo-mode";
+import { useDemoMode, useMember } from "./demo-mode";
 import { Badge, Events, Head, State, useApi } from "./shared";
 
 const allTabs = [
@@ -31,6 +31,7 @@ const allTabs = [
 ];
 export function InvestigationReport({ id }: { id: string }) {
   const demo = useDemoMode();
+  const member = useMember();
   const tabs = demo ? allTabs.slice(0, -1) : allTabs;
   const run = useApi<Run>(`/investigations/${encodeURIComponent(id)}`, 3000);
   const completed = run.data?.status === "completed";
@@ -119,7 +120,7 @@ export function InvestigationReport({ id }: { id: string }) {
             </button>
           </>
         )}
-        {active && !demo && (
+        {active && (!demo || member) && (
           <button
             className="danger"
             disabled={busy}
@@ -179,7 +180,9 @@ export function InvestigationReport({ id }: { id: string }) {
           <p>
             {run.data.mode === "fixture"
               ? "Synthetic fixture evidence · This run does not describe production telemetry."
-              : "Live connector evidence · Check provenance and coverage before acting."}
+              : run.data.mode === "provided"
+                ? "Evidence sent with the alert · The agent saw only what was sent; check coverage before acting."
+                : "Live connector evidence · Check provenance and coverage before acting."}
           </p>
           <div className="reportmetrics">
             <div>

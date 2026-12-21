@@ -218,7 +218,7 @@ def diagnostics(body: AIConfiguration, request: Request):
 def save_diagnostics(cur, result):
     cur.execute(
         "INSERT INTO console_settings(name,body) VALUES ('ai-diagnostics',%s) "
-        "ON CONFLICT(name) DO UPDATE SET body=EXCLUDED.body,updated_at=now()",
+        "ON CONFLICT(workspace_id,name) DO UPDATE SET body=EXCLUDED.body,updated_at=now()",
         (Jsonb(jsonable_encoder(result)),),
     )
 
@@ -232,7 +232,7 @@ def activate_ai(body: AIConfiguration, request: Request):
         save_diagnostics(cur, result)
         cur.execute(
             "INSERT INTO console_settings(name,body) VALUES ('ai',%s) "
-            "ON CONFLICT(name) DO UPDATE SET body=EXCLUDED.body,updated_at=now()",
+            "ON CONFLICT(workspace_id,name) DO UPDATE SET body=EXCLUDED.body,updated_at=now()",
             (Jsonb(body.model_dump()),),
         )
         Store.event(
@@ -505,7 +505,7 @@ def test_connector(
     with request.app.state.pool.connection() as conn, conn.cursor() as cur:
         cur.execute(
             "INSERT INTO console_settings(name,body) VALUES (%s,%s) "
-            "ON CONFLICT(name) DO UPDATE SET body=EXCLUDED.body,updated_at=now()",
+            "ON CONFLICT(workspace_id,name) DO UPDATE SET body=EXCLUDED.body,updated_at=now()",
             ("connector:" + name, Jsonb(result)),
         )
         Store.event(cur, None, "connector.tested", {**result, "actor": authorize(request)})
@@ -557,7 +557,7 @@ def save_onboarding(body: Progress, request: Request):
     with request.app.state.pool.connection() as conn:
         conn.execute(
             "INSERT INTO console_settings(name,body) VALUES ('onboarding',%s) "
-            "ON CONFLICT(name) DO UPDATE SET body=EXCLUDED.body,updated_at=now()",
+            "ON CONFLICT(workspace_id,name) DO UPDATE SET body=EXCLUDED.body,updated_at=now()",
             (Jsonb(body.model_dump()),),
         )
     return body

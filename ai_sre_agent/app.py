@@ -24,7 +24,7 @@ from psycopg_pool import PoolClosed, PoolTimeout
 from ai_sre_agent.accounts import scope_conditions
 from ai_sre_agent.config import Settings
 from ai_sre_agent.console import router as console_router
-from ai_sre_agent.database import create_pool
+from ai_sre_agent.database import Scope, create_pool, workspace_scope
 from ai_sre_agent.incidents import (
     Incident,
     IncidentCreate,
@@ -38,6 +38,9 @@ from ai_sre_agent.remediation import router as remediation_router
 from ai_sre_agent.routes import router
 from ai_sre_agent.safety import authorize
 from ai_sre_agent.telemetry import WorkflowCollector
+from ai_sre_agent.workspaces import AUTH_PATHS, DEMO_WORKSPACE, INGEST_PATHS
+from ai_sre_agent.workspaces import access as workspace_access
+from ai_sre_agent.workspaces import router as workspace_router
 
 logger = logging.getLogger("ai_sre_agent")
 
@@ -70,6 +73,7 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
     app.include_router(router)
     app.include_router(remediation_router)
     app.include_router(console_router)
+    app.include_router(workspace_router)
     public_paths = {
         "/",
         "/health",
@@ -99,11 +103,16 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
 
     app.openapi = openapi
 
+    def workspace_path(path):
+        return path in INGEST_PATHS or path in AUTH_PATHS or path.startswith("/workspace")
+
     @app.middleware("http")
     async def access_and_size(request: Request, call_next):
-        if request.app.state.settings.public_demo and not readable(
-            request.method, request.url.path
-        ):
+        settings = request.app.state.settings
+        hosted = settings.public_demo and settings.hosted_workspaces
+        if workspace_path(request.url.path) and not hosted:
+            return JSONResponse(status_code=404, content={"detail": "Not Found"})
+        if settings.public_demo and not hosted and not readable(request.method, request.url.path):
             # Decided before the body is read; covers docs, webhooks and every mutation.
             return JSONResponse(status_code=403, content={"detail": "Read-only public demo"})
         if request.method in {"POST", "PATCH", "PUT"}:
@@ -115,13 +124,29 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
                         status_code=413, content={"detail": "Request body too large"}
                     )
             request._body = bytes(chunks)
+        scope = None
+        if hosted:
+            # Workspace keys, members and the public demo each get their own scope.
+            try:
+                _, scope = await run_in_threadpool(workspace_access, request)
+            except HTTPException as exc:
+                return JSONResponse(
+                    status_code=exc.status_code,
+                    content={"detail": exc.detail},
+                    headers=exc.headers,
+                )
+        elif settings.public_demo:
+            scope = Scope(DEMO_WORKSPACE, read_only=True)
         # Without a private network, anonymous probes could keep the database busy.
-        exposed = request.app.state.settings.demo_runner == "scheduled"
+        exposed = settings.demo_runner == "scheduled"
         is_approval = request.url.path.startswith("/remediation/") and request.url.path.endswith(
             ("/approve", "/revoke")
         )
         if (
-            (request.url.path not in public_paths or (exposed and request.url.path != "/health"))
+            not hosted
+            and (
+                request.url.path not in public_paths or (exposed and request.url.path != "/health")
+            )
             and not request.url.path.startswith("/webhooks/")
             and not is_approval
         ):
@@ -149,7 +174,10 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
                     )
 
             await run_in_threadpool(audit_identity)
-        return await call_next(request)
+        if scope is None:
+            return await call_next(request)
+        with workspace_scope(scope.workspace_id, read_only=scope.read_only):
+            return await call_next(request)
 
     registry = CollectorRegistry()
     registry.register(WorkflowCollector(app))

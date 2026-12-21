@@ -26,7 +26,8 @@ class Settings(BaseModel):
     api_token: SecretStr | None = None
     approver_token: SecretStr | None = None
     webhook_token: SecretStr | None = None
-    execution_mode: Literal["fixture", "live"] = "fixture"
+    # "provided" is set per job for hosted workspaces, whose evidence arrives with each alert.
+    execution_mode: Literal["fixture", "live", "provided"] = "fixture"
     llm_provider: Literal[
         "deterministic", "openai", "groq", "ollama", "vllm", "custom_endpoint"
     ] = "deterministic"
@@ -51,6 +52,14 @@ class Settings(BaseModel):
     demo_replay_minutes: int = Field(default=60, ge=5, le=1440)
     # "scheduled": a cron job runs the demo, and the API itself is reachable from the internet.
     demo_runner: Literal["service", "scheduled"] = "service"
+    # Invited developers get private workspaces next to the public demo (needs PUBLIC_DEMO).
+    hosted_workspaces: bool = False
+    # Base64 of 32 random bytes; encrypts each workspace's own model key. Never stored.
+    data_key: SecretStr | None = None
+    workspace_alerts_per_hour: int = Field(default=30, ge=1, le=10000)
+    workspace_runs_per_day: int = Field(default=20, ge=1, le=10000)
+    workspace_max_incidents: int = Field(default=500, ge=1, le=100000)
+    workspace_retention_days: int = Field(default=30, ge=1, le=3650)
     prometheus_url: str = "http://localhost:9090"
     prometheus_profile: Literal["synthetic", "otel_demo"] = "synthetic"
     loki_url: str = "http://localhost:3100"
@@ -113,6 +122,14 @@ class Settings(BaseModel):
             )
         if self.llm_agent_loop and self.llm_provider not in {"openai", "groq", "deterministic"}:
             raise ValueError("LLM_AGENT_LOOP supports LLM_PROVIDER openai or groq only")
+        if self.execution_mode == "provided":
+            raise ValueError("EXECUTION_MODE=provided is chosen per workspace job, not configured")
+        if self.hosted_workspaces:
+            if not self.public_demo:
+                raise ValueError("HOSTED_WORKSPACES requires PUBLIC_DEMO=true")
+            from ai_sre_agent.secrets_box import check_key
+
+            check_key(self.data_key)
         if not self.public_demo:
             return self
         if self.execution_mode != "fixture":

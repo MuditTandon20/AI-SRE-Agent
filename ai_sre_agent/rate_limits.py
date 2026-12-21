@@ -6,7 +6,7 @@ from ai_sre_agent.safety import BudgetExceeded
 def reserve_provider(cur, provider, limit):
     row = cur.execute(
         "INSERT INTO provider_rate_windows(provider,window_started_at,requests) "
-        "VALUES (%s,clock_timestamp(),1) ON CONFLICT(provider) DO UPDATE SET "
+        "VALUES (%s,clock_timestamp(),1) ON CONFLICT(workspace_id,provider) DO UPDATE SET "
         "window_started_at=CASE WHEN provider_rate_windows.window_started_at "
         "<=clock_timestamp()-interval '1 minute' THEN clock_timestamp() "
         "ELSE provider_rate_windows.window_started_at END, "

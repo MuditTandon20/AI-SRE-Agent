@@ -1,4 +1,6 @@
 -- Runs as the owner after every migration. The public API login can only read.
+-- Demo logins see only workspace 1 (migration 008), whatever else they are granted.
+GRANT sre_demo_only TO demo_api, demo_worker, demo_seed;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM demo_api, demo_worker, demo_seed;
 GRANT USAGE ON SCHEMA public TO demo_api, demo_worker, demo_seed;

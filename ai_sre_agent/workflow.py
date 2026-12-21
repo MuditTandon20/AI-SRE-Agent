@@ -4,6 +4,7 @@ import json
 import time
 from collections import defaultdict, deque
 from typing import TypedDict
+from uuid import UUID, uuid5
 
 from langgraph.graph import END, START, StateGraph
 
@@ -26,6 +27,16 @@ from ai_sre_agent.spend import SpendLedger, usage_cost
 
 # Kept back from model calls so a slow provider still leaves time for the rules fallback.
 FALLBACK_SECONDS = 15
+
+# Hosted workspaces: each agent tool reads one kind of evidence sent with the alert.
+PROVIDED_TOOLS = {
+    "query_metrics": "metrics",
+    "query_logs": "logs",
+    "query_traces": "traces",
+    "list_recent_changes": "changes",
+    "get_pod_status": "infrastructure",
+}
+EVIDENCE_KIND = {"changes": "change"}
 
 
 class InvestigationState(TypedDict, total=False):
@@ -134,9 +145,34 @@ def investigate(job, store, settings, connectors=None):
             for row in rows
         ]
 
+    sent = store.provided_evidence(job["incident_id"]) if job["mode"] == "provided" else []
+
+    def provided(kind):
+        return [
+            Evidence(
+                # Stable within a run, distinct between runs of the same incident.
+                id=str(uuid5(UUID(str(job["id"])), str(row["id"]))),
+                source="sent:" + row["source"],
+                kind=EVIDENCE_KIND.get(kind, kind),
+                observed_at=row["observed_at"],
+                query="sent with the alert",
+                resource=incident["service"],
+                content=row["content"],
+            )
+            for row in sent
+            if row["kind"] == kind
+        ]
+
     def agent_tools():
         """Tool name -> (fixed-pipeline operation it replaces, read-only operation)."""
-        if job["mode"] == "fixture":
+        if job["mode"] == "provided":
+            kinds = {row["kind"] for row in sent}
+            tools = {
+                name: ("sent:" + kind, lambda kind=kind: provided(kind))
+                for name, kind in PROVIDED_TOOLS.items()
+                if kind in kinds
+            }
+        elif job["mode"] == "fixture":
             tools = {
                 "query_logs": ("fixture", lambda: connectors.fixture(incident, job["scenario"]))
             }
@@ -306,6 +342,12 @@ def investigate(job, store, settings, connectors=None):
             [("fixture", lambda: connectors.fixture(incident, job["scenario"]))]
             if job["mode"] == "fixture"
             else [
+                ("sent:" + kind, lambda kind=kind: provided(kind))
+                for kind in PROVIDED_TOOLS.values()
+                if any(row["kind"] == kind for row in sent)
+            ]
+            if job["mode"] == "provided"
+            else [
                 ("prometheus", lambda: connectors.prometheus(incident)),
                 (
                     settings.logs_backend,
@@ -321,7 +363,8 @@ def investigate(job, store, settings, connectors=None):
         if job["mode"] == "live" and settings.kubernetes_url:
             operations.append(("kubernetes", lambda: connectors.kubernetes(incident)))
         operations.append(("runbooks", lambda: connectors.runbooks(incident)))
-        operations.append(("history", historical_context))
+        if job["mode"] != "provided":
+            operations.append(("history", historical_context))
         for name, operation in operations:
             if name in done:
                 continue

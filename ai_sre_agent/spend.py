@@ -70,7 +70,7 @@ class SpendLedger:
                 if cap is not None and float(spent) + usd > cap:
                     raise BudgetExceeded("Model spending cap reached")
             conn.execute(
-                "INSERT INTO llm_spend(day,usd,calls) VALUES (%s,%s,1) ON CONFLICT(day) DO UPDATE "
+                "INSERT INTO llm_spend(day,usd,calls) VALUES (%s,%s,1) ON CONFLICT(workspace_id,day) DO UPDATE "
                 "SET usd=llm_spend.usd+EXCLUDED.usd,calls=llm_spend.calls+1",
                 (day, usd),
             )

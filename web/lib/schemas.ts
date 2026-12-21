@@ -15,7 +15,7 @@ export const evidenceSchema = z.object({
 export const reportSchema = z.object({
   investigation_id: z.string(),
   incident_id: z.number(),
-  mode: z.enum(["fixture", "live"]),
+  mode: z.enum(["fixture", "live", "provided"]),
   service: z.string(),
   environment: z.string(),
   generated_at: z.string(),

@@ -19,7 +19,8 @@ import {
 import { Head } from "./shared";
 import { Benchmarks, Dependencies } from "./analysis";
 import { AnalystComparison } from "./comparison";
-import { useDemoMode } from "./demo-mode";
+import { useDemoMode, useMember } from "./demo-mode";
+import { Setup } from "./setup";
 
 const demoPages = [
   "comparison",
@@ -28,9 +29,26 @@ const demoPages = [
   "investigations",
   "runbooks",
 ];
+const memberPages = [
+  "overview",
+  "incidents",
+  "investigations",
+  "setup",
+  "runbooks",
+];
 export function ConsolePage({ path }: { path: string[] }) {
   const demo = useDemoMode();
-  if (demo && !demoPages.includes(path[0]))
+  const member = useMember();
+  if (member && !memberPages.includes(path[0]))
+    return (
+      <Head
+        eyebrow="Your workspace"
+        title="Not part of your workspace"
+        description="Choose a page from the navigation."
+      />
+    );
+  if (path[0] === "setup" && member) return <Setup />;
+  if (demo && !member && !demoPages.includes(path[0]))
     return (
       <Head
         eyebrow="Public demo"

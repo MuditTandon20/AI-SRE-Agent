@@ -59,3 +59,14 @@ export function sameOrigin(request: Request) {
     request.headers.get("sec-fetch-site") !== "cross-site"
   );
 }
+export type Member = { workspace: number; username: string };
+// Workspace members' sessions carry "m:<workspace>:<username>" as their subject.
+export function memberSubject(member: Member) {
+  return `m:${member.workspace}:${member.username}`;
+}
+export function sessionMember(value?: string): Member | null {
+  const match = /^m:([1-9]\d{0,17}):([a-z0-9][a-z0-9_.-]{2,31})$/.exec(
+    sessionSubject(value) || "",
+  );
+  return match ? { workspace: Number(match[1]), username: match[2] } : null;
+}

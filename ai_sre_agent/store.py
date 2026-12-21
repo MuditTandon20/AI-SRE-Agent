@@ -7,6 +7,7 @@ from uuid import uuid4
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from ai_sre_agent.database import current_workspace
 from ai_sre_agent.domain import utcnow
 from ai_sre_agent.incidents import SCOPE_PATTERN
 from ai_sre_agent.safety import digest, redact
@@ -68,7 +69,33 @@ class Store:
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
             return self._enqueue(cur, incident_id, settings, scenario)
 
-    def ingest_alerts(self, alerts, settings):
+    @staticmethod
+    def add_evidence(cur, incident_id, items):
+        """Store evidence sent with an alert, with secrets removed before it is kept."""
+        for item in items:
+            cur.execute(
+                "INSERT INTO incident_evidence (id,incident_id,kind,source,content,observed_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s)",
+                (
+                    uuid4(),
+                    incident_id,
+                    item.kind,
+                    redact(item.source)[:200],
+                    redact(item.content),
+                    item.observed_at or utcnow(),
+                ),
+            )
+
+    def provided_evidence(self, incident_id):
+        with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            return cur.execute(
+                "SELECT id,kind,source,content,observed_at FROM incident_evidence "
+                "WHERE incident_id=%s ORDER BY created_at,id",
+                (incident_id,),
+            ).fetchall()
+
+    def ingest_alerts(self, alerts, settings, evidence_for=None):
+        """evidence_for(alert) returns evidence to keep with a newly opened incident."""
         result = []
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
             cur.execute("SELECT pg_advisory_xact_lock(7824601002)")
@@ -82,8 +109,11 @@ class Store:
                 ):
                     result.append({"ignored": "invalid service/environment label"})
                     continue
+                workspace = current_workspace()
                 occurrence = digest(
                     {
+                        # Workspaces may send identical alerts; keep their occurrences apart.
+                        **({"workspace": workspace} if workspace not in (None, 1) else {}),
                         "source": "alertmanager",
                         "service": service,
                         "environment": environment,
@@ -135,6 +165,8 @@ class Store:
                     (occurrence, incident_id, alert.fingerprint, alert.startsAt),
                 )
                 self.event(cur, incident_id, "alert.firing", {"fingerprint": alert.fingerprint})
+                if evidence_for:
+                    self.add_evidence(cur, incident_id, evidence_for(alert))
                 scenario = alert.labels.get("scenario")
                 investigation = self._enqueue(
                     cur,
@@ -174,11 +206,18 @@ class Store:
             row = cur.execute(
                 "WITH candidate AS (SELECT id FROM investigations WHERE "
                 "((status='queued' AND next_attempt<=now()) OR (status='running' AND lease_until<now())) "
-                "AND attempt<%s ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) "
+                "AND attempt<%s AND (mode='provided')=%s "
+                "ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) "
                 "UPDATE investigations i SET status='running',attempt=i.attempt+1,lease_token=%s,"
                 "lease_until=now()+(%s * interval '1 second'),started_at=COALESCE(i.started_at,now()) "
                 "FROM candidate c WHERE i.id=c.id RETURNING i.*",
-                (settings.max_job_attempts, token, settings.investigation_seconds + 30),
+                (
+                    settings.max_job_attempts,
+                    # Workspace jobs run only with workspace settings, and the reverse.
+                    settings.execution_mode == "provided",
+                    token,
+                    settings.investigation_seconds + 30,
+                ),
             ).fetchone()
             if row:
                 self.event(

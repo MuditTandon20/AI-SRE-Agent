@@ -10,6 +10,8 @@ The same read-only demo as [the single-VM version](public-demo.md), on free plan
 | Investigations | GitHub Actions, every three hours ([workflow](../.github/workflows/demo-runner.yml)) |
 | LLM | Groq free plan, `openai/gpt-oss-20b` |
 
+Invited developers can also sign in and send their own alerts to a private workspace; see [Use it on your system](use-on-your-system.md). Their investigations run on the API, never in GitHub Actions.
+
 ## Limits
 
 - Groq's free plan allows 100 requests a day. The runner stops at 90 (`LLM_DAILY_CALL_CAP`) and starts an incident only if its worst case fits. An investigation uses three to six requests, so filling all 30 incidents takes about two days.
@@ -21,7 +23,8 @@ The same read-only demo as [the single-VM version](public-demo.md), on free plan
 ## Security
 
 - The API is reachable from the internet, so everything except `/health` needs the token that only the website's server holds. Only a short list of reads is allowed even with it.
-- The API logs in to the database with a read-only account. The runner's account can add and prune demo runs but cannot change the schema.
+- The API logs in as `app_tenant`. Row-level security limits it to the signed-in member's workspace, and public visitors' requests run in read-only transactions on the demo workspace. It cannot change the demo or the schema. The runner's account can add and prune demo runs only.
+- Each workspace's Groq key is encrypted with `DATA_KEY`, which only the API holds.
 - Only GitHub Actions holds the Groq key. The workflow does not run for pull requests, so forks cannot read its secrets.
 - Database connections verify the server's certificate.
 
@@ -35,6 +38,8 @@ The same read-only demo as [the single-VM version](public-demo.md), on free plan
 6. **Fill the first results.** In GitHub Actions, run **Public demo runner** with a batch of 15.
 
 After a release that adds a migration, run `python scripts/setup_neon.py` again.
+
+To invite a developer, run `python scripts/invite.py --note "name"` and send them the printed link.
 
 The owner connection string is only for this script. Vercel and GitHub get the restricted logins.
 

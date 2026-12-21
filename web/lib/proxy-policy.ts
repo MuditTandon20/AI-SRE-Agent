@@ -36,3 +36,25 @@ export function allowed(method: string, path: string) {
   };
   return (rules[method] || []).some((rule) => rule.test(path));
 }
+// Mirrors MEMBER_ROUTES in ai_sre_agent/workspaces.py; the API enforces its own copy.
+const memberRules: Record<string, RegExp[]> = {
+  GET: [
+    /^workspace$/,
+    /^incidents\/[1-9]\d{0,17}\/timeline$/,
+    new RegExp(`^investigations/${uuid}/evidence$`),
+  ],
+  POST: [
+    /^workspace\/(ingest-key|test-alert|drain)$/,
+    /^workspace\/incidents\/[1-9]\d{0,17}\/investigate$/,
+    new RegExp(`^investigations/${uuid}/cancel$`),
+  ],
+  PUT: [/^workspace\/groq-key$/],
+  DELETE: [/^workspace\/groq-key$/],
+  PATCH: [/^incidents\/[1-9]\d{0,17}\/status$/],
+};
+export function allowedMember(method: string, path: string) {
+  return (
+    allowedPublic(method, path) ||
+    (memberRules[method] || []).some((rule) => rule.test(path))
+  );
+}
