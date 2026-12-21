@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   makeSession,
+  memberSubject,
   sameOrigin,
+  sessionMember,
   sessionSubject,
   validSession,
 } from "../lib/auth";
 import { verifyPassword } from "../lib/accounts";
 import { scryptSync } from "node:crypto";
-import { allowed, allowedPublic } from "../lib/proxy-policy";
+import { allowed, allowedMember, allowedPublic } from "../lib/proxy-policy";
 import { admit, clientKey, overall, perClient } from "../lib/rate-limit";
 import { runLabel, safeSource } from "../lib/schemas";
 describe("console access boundary", () => {
@@ -132,5 +134,46 @@ describe("console access boundary", () => {
     };
     expect(runLabel(run)).toBe("abstained");
     expect(runLabel({ ...run, status: "cancelled" })).toBe("cancelled");
+  });
+});
+describe("hosted workspace members", () => {
+  vi.stubEnv("SESSION_SECRET", "test-only-session-secret-at-least-32-chars");
+  it("reads a member only from a signed member session", () => {
+    const member = { workspace: 7, username: "asha" };
+    expect(
+      sessionMember(makeSession(Date.now(), memberSubject(member))),
+    ).toEqual(member);
+    expect(sessionMember(makeSession(Date.now(), "legacy"))).toBeNull();
+    expect(sessionMember(makeSession(Date.now(), "m:7:Bad Name"))).toBeNull();
+    const forged = makeSession(Date.now(), memberSubject(member)).replace(
+      /.$/,
+      (c) => (c === "0" ? "1" : "0"),
+    );
+    expect(sessionMember(forged)).toBeNull();
+  });
+  it("lets members use their workspace but no operator controls", () => {
+    const run = "123e4567-e89b-12d3-a456-426614174000";
+    for (const [method, path] of [
+      ["GET", "workspace"],
+      ["GET", "console/overview"],
+      ["GET", `investigations/${run}/report`],
+      ["POST", "workspace/test-alert"],
+      ["POST", "workspace/incidents/4/investigate"],
+      ["POST", `investigations/${run}/cancel`],
+      ["PUT", "workspace/groq-key"],
+      ["DELETE", "workspace/groq-key"],
+      ["PATCH", "incidents/4/status"],
+    ])
+      expect(allowedMember(method, path), path).toBe(true);
+    for (const [method, path] of [
+      ["PUT", "settings/ai"],
+      ["POST", "incidents/4/investigations"],
+      ["POST", "console/sample"],
+      ["GET", "notifications"],
+      ["GET", "history"],
+      ["POST", "v1/incidents"],
+      ["DELETE", "workspace"],
+    ])
+      expect(allowedMember(method, path), path).toBe(false);
   });
 });

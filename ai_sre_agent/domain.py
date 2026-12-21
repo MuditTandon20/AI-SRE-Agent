@@ -59,7 +59,7 @@ class Report(StrictModel):
     schema_version: str = "1"
     incident_id: int
     investigation_id: str
-    mode: Literal["fixture", "live"]
+    mode: Literal["fixture", "live", "provided"]
     generated_at: datetime = Field(default_factory=utcnow)
     service: str
     environment: str

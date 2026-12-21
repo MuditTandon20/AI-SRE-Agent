@@ -26,13 +26,16 @@ def run_once(store, settings, connectors=None):
         return False
     try:
         config = job.get("analyst_config")
-        settings = (
-            settings.model_copy(
+        if job["mode"] == "provided":
+            # Workspace jobs use the settings built for that workspace: its own key, or rules.
+            if settings.execution_mode != "provided":
+                raise ValueError("Workspace job claimed without workspace settings")
+        elif config:
+            settings = settings.model_copy(
                 update={"llm_provider": config["provider"], "openai_model": config["model"]}
             )
-            if config
-            else effective_settings(store.pool, settings)
-        )
+        else:
+            settings = effective_settings(store.pool, settings)
         report = investigate(job, store, settings, connectors)
         store.finish(job, report, settings)
         logger.info("investigation_completed id=%s outcome=%s", job["id"], report.analysis.outcome)

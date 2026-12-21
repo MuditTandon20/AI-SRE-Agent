@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { publicDemo } from "@/lib/public-demo";
+import { hostedWorkspaces, publicDemo } from "@/lib/public-demo";
 
 export const dynamic = "force-dynamic";
 export default function LoginLayout({
@@ -7,6 +7,7 @@ export default function LoginLayout({
 }: {
   children: React.ReactNode;
 }) {
-  if (publicDemo()) redirect("/");
+  // The plain public demo has no accounts; hosted workspaces have member sign-in.
+  if (publicDemo() && !hostedWorkspaces()) redirect("/");
   return children;
 }

@@ -1,32 +1,44 @@
 import { cookies } from "next/headers";
-import { cookieName, sameOrigin, sessionSubject } from "@/lib/auth";
+import {
+  cookieName,
+  sameOrigin,
+  sessionMember,
+  sessionSubject,
+} from "@/lib/auth";
 import { consoleAccounts } from "@/lib/accounts";
-import { allowed, allowedPublic } from "@/lib/proxy-policy";
-import { publicDemo } from "@/lib/public-demo";
+import { backendUrl } from "@/lib/backend";
+import { allowed, allowedMember, allowedPublic } from "@/lib/proxy-policy";
+import { hostedWorkspaces, publicDemo } from "@/lib/public-demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// The API's own explanations for these are safe and useful to show a workspace member.
+const memberDetails = new Set([409, 410, 413, 422, 429, 502]);
 async function handle(
   request: Request,
   context: { params: Promise<{ path: string[] }> },
 ) {
   const demo = publicDemo();
-  const subject = demo
-    ? "public-demo"
-    : sessionSubject((await cookies()).get(cookieName)?.value);
+  const session = (await cookies()).get(cookieName)?.value;
+  const member = hostedWorkspaces() ? sessionMember(session) : null;
+  const subject = member
+    ? "member"
+    : demo
+      ? "public-demo"
+      : sessionSubject(session);
   if (!subject)
     return Response.json({ detail: "Sign in to the console" }, { status: 401 });
   if (request.method !== "GET" && !sameOrigin(request))
     return Response.json({ detail: "Origin denied" }, { status: 403 });
   const path = (await context.params).path.join("/");
-  if (!(demo ? allowedPublic : allowed)(request.method, path))
+  const permitted = member ? allowedMember : demo ? allowedPublic : allowed;
+  if (!permitted(request.method, path))
     return Response.json(
       { detail: "Operation unavailable in the console" },
       { status: 403 },
     );
   try {
-    const base = process.env.API_BASE_URL || "http://127.0.0.1:8010";
-    const target = new URL(`/${path}`, base);
+    const target = backendUrl(`/${path}`);
     target.search = new URL(request.url).search;
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -43,6 +55,11 @@ async function handle(
         { status: 401 },
       );
     if (token) headers.Authorization = `Bearer ${token}`;
+    if (member) {
+      // The API acts for this workspace only because the console's token comes with it.
+      headers["X-Workspace-Id"] = String(member.workspace);
+      headers["X-Member"] = member.username;
+    }
     const body = request.method === "GET" ? undefined : await request.text();
     if (body && Buffer.byteLength(body) > 262144)
       return Response.json({ detail: "Request too large" }, { status: 413 });
@@ -54,24 +71,35 @@ async function handle(
       signal: AbortSignal.timeout(75_000),
       redirect: "error",
     });
-    if (!upstream.ok)
+    if (!upstream.ok) {
+      const own = member && memberDetails.has(upstream.status);
+      const detail = own
+        ? await upstream
+            .json()
+            .then((x) => (typeof x?.detail === "string" ? x.detail : null))
+            .catch(() => null)
+        : null;
       return Response.json(
         {
           detail:
-            upstream.status === 404
+            detail ||
+            (upstream.status === 404
               ? "Record or report is not available yet."
               : upstream.status === 401
-                ? "Backend operator token is invalid. Check server configuration."
+                ? member
+                  ? "Your session ended. Sign in again."
+                  : "Backend operator token is invalid. Check server configuration."
                 : upstream.status === 409
                   ? "Action conflicts with current state or execution mode. Refresh and try again."
                   : upstream.status === 422
                     ? "Validation failed. Check configuration, permissions and diagnostic results."
                     : upstream.status === 403
                       ? "Your account does not have permission for this operation."
-                      : "Backend request failed. Check API, database and migration status.",
+                      : "Backend request failed. Check API, database and migration status."),
         },
         { status: upstream.status },
       );
+    }
     return new Response(await upstream.text(), {
       status: upstream.status,
       headers: {
