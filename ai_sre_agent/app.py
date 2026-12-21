@@ -115,11 +115,13 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
                         status_code=413, content={"detail": "Request body too large"}
                     )
             request._body = bytes(chunks)
+        # Without a private network, anonymous probes could keep the database busy.
+        exposed = request.app.state.settings.demo_runner == "scheduled"
         is_approval = request.url.path.startswith("/remediation/") and request.url.path.endswith(
             ("/approve", "/revoke")
         )
         if (
-            request.url.path not in public_paths
+            (request.url.path not in public_paths or (exposed and request.url.path != "/health"))
             and not request.url.path.startswith("/webhooks/")
             and not is_approval
         ):

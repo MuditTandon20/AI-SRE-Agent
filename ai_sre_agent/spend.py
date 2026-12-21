@@ -31,7 +31,14 @@ def usage_cost(settings, usage):
 
 
 def capped(settings):
-    return settings.llm_daily_usd_cap is not None or settings.llm_total_usd_cap is not None
+    return any(
+        cap is not None
+        for cap in (
+            settings.llm_daily_usd_cap,
+            settings.llm_total_usd_cap,
+            settings.llm_daily_call_cap,
+        )
+    )
 
 
 class SpendLedger:
@@ -42,15 +49,20 @@ class SpendLedger:
     def reserve(self, body):
         size = len(json.dumps(body, default=str).encode())
         usd = price(self.settings, size + FRAMING_TOKENS, self.settings.max_output_tokens)
-        if usd is None:
-            raise BudgetExceeded("Spending cap requires configured model prices")
+        if usd is None:  # Settings allow this only when no USD cap is set.
+            usd = 0
         with self.pool.connection() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(7824601004)")
-            day, today, total = conn.execute(
+            day, today, total, calls = conn.execute(
                 "SELECT (now() AT TIME ZONE 'UTC')::date,"
                 "COALESCE(sum(usd) FILTER (WHERE day=(now() AT TIME ZONE 'UTC')::date),0),"
-                "COALESCE(sum(usd),0) FROM llm_spend"
+                "COALESCE(sum(usd),0),"
+                "COALESCE(sum(calls) FILTER (WHERE day=(now() AT TIME ZONE 'UTC')::date),0) "
+                "FROM llm_spend"
             ).fetchone()
+            limit = self.settings.llm_daily_call_cap
+            if limit is not None and calls >= limit:
+                raise BudgetExceeded("Daily model request cap reached")
             for spent, cap in (
                 (today, self.settings.llm_daily_usd_cap),
                 (total, self.settings.llm_total_usd_cap),
@@ -77,11 +89,14 @@ class SpendLedger:
 
 
 def spend_view(conn, settings):
-    today, total = conn.execute(
+    today, total, calls = conn.execute(
         "SELECT COALESCE(sum(usd) FILTER (WHERE day=(now() AT TIME ZONE 'UTC')::date),0),"
-        "COALESCE(sum(usd),0) FROM llm_spend"
+        "COALESCE(sum(usd),0),"
+        "COALESCE(sum(calls) FILTER (WHERE day=(now() AT TIME ZONE 'UTC')::date),0) FROM llm_spend"
     ).fetchone()
     return {
+        "today_calls": int(calls),
+        "daily_call_cap": settings.llm_daily_call_cap,
         "today_usd": float(today),
         "total_usd": float(total),
         "daily_cap_usd": settings.llm_daily_usd_cap,

@@ -34,7 +34,7 @@ The rate limit is kept in the console's memory, so run one console container. It
 
 ## Deploy on an Oracle Cloud free VM
 
-1. Create a **VM.Standard.A1.Flex** instance with **Ubuntu 24.04**, up to 2 OCPUs and 12 GB, a public IPv4 address, and your SSH key.
+1. Create a **VM.Standard.A1.Flex** instance with **Ubuntu 24.04**, 2 OCPUs and 4 GB (Oracle can reclaim free VMs that stay mostly idle, so do not oversize it), a public IPv4 address, and your SSH key.
 2. In the instance's subnet, open its **security list** and add two ingress rules: source `0.0.0.0/0`, TCP, destination ports `80` and `443`. Do not open any other port.
 3. Connect with `ssh ubuntu@<address>` and install Docker:
 

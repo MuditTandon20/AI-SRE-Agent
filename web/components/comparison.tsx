@@ -35,13 +35,16 @@ interface Comparison {
   };
   limitations: string[];
   spend: {
+    today_calls: number;
+    daily_call_cap: number | null;
     today_usd: number;
     total_usd: number;
     daily_cap_usd: number | null;
     total_cap_usd: number | null;
   };
 }
-const usd = (n: number | null) => (n === null ? "Unknown" : `$${n.toFixed(4)}`);
+const usd = (n: number | null) =>
+  n === null ? "Unknown" : n === 0 ? "$0" : `$${n.toFixed(4)}`;
 const score = (s: { cases: number; correct: number }) =>
   s.cases ? `${s.correct} / ${s.cases}` : "Not measured";
 
@@ -128,6 +131,8 @@ export function AnalystComparison() {
               </tbody>
             </table>
             <p className="tiny muted">
+              {data.spend.daily_call_cap !== null &&
+                `Model requests today: ${data.spend.today_calls} of ${data.spend.daily_call_cap} allowed. `}
               Model spend today {usd(data.spend.today_usd)}
               {data.spend.daily_cap_usd !== null &&
                 ` of a $${data.spend.daily_cap_usd} daily cap`}

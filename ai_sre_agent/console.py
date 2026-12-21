@@ -249,6 +249,9 @@ def console_status(request: Request):
     settings = effective_settings(request.app.state.pool, request.app.state.settings)
     with request.app.state.pool.connection() as conn:
         worker = conn.execute("SELECT max(seen_at) FROM worker_heartbeats").fetchone()[0]
+    stale_after = 180
+    if settings.demo_runner == "scheduled":
+        stale_after = 3 * settings.demo_replay_minutes * 60  # Cron jobs can start late.
     ai = ai_view(settings)
     if settings.public_demo:
         ai = {key: ai[key] for key in ("provider", "model", "health", "runtime")}
@@ -256,10 +259,10 @@ def console_status(request: Request):
         "api": "healthy",
         "database": "healthy",
         "public_demo": settings.public_demo,
-        "agent_loop": settings.llm_agent_loop and settings.llm_provider == "openai",
+        "agent_loop": settings.llm_agent_loop and settings.llm_provider in {"openai", "groq"},
         "worker": "unknown"
         if worker is None
-        else ("healthy" if (utcnow() - worker).total_seconds() < 180 else "degraded"),
+        else ("healthy" if (utcnow() - worker).total_seconds() < stale_after else "degraded"),
         "worker_last_seen": worker,
         "mode": settings.execution_mode,
         "ai": ai,

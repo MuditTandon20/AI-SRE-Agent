@@ -2,6 +2,7 @@
 
 import copy
 import json
+import time
 
 from ai_sre_agent.connectors import BoundedHTTP, ConnectorError
 from ai_sre_agent.domain import Analysis, Hypothesis
@@ -127,6 +128,8 @@ class CompatibleProvider:
 def analyst_provider(settings, http=None):
     if settings.llm_provider == "openai":
         return OpenAIProvider(settings, http)
+    if settings.llm_provider == "groq":
+        return GroqProvider(settings, http)
     if settings.llm_provider in {"ollama", "vllm", "custom_endpoint"}:
         return CompatibleProvider(settings, http)
     raise ValueError("Deterministic analysis does not use an inference provider")
@@ -186,13 +189,21 @@ def deterministic_analysis(evidence):
 
 class OpenAIProvider:
     name = "openai"
+    url = "https://api.openai.com/v1/responses"
+    key_setting = "openai_api_key"
 
     def __init__(self, settings, http=None):
         self.settings = settings
         self.http = http or BoundedHTTP(settings.model_timeout_seconds, settings.max_response_bytes)
         self.spend = None  # Assigned by callers that hold a database pool.
-        if not settings.openai_api_key:
-            raise ConnectorError("OPENAI_API_KEY is not configured")
+        if not getattr(settings, self.key_setting):
+            raise ConnectorError(self.key_setting.upper() + " is not configured")
+
+    def _send(self, body):
+        key = getattr(self.settings, self.key_setting).get_secret_value()
+        return self.http.json(
+            "POST", self.url, headers={"Authorization": "Bearer " + key}, body=body
+        )
 
     def _respond(self, body):
         body = {
@@ -203,24 +214,24 @@ class OpenAIProvider:
         }
         if self.settings.openai_reasoning_effort:
             body["reasoning"] = {"effort": self.settings.openai_reasoning_effort}
-        if self.spend is None and capped(self.settings):
-            raise ConnectorError("Spending cap is configured but no ledger is available")
-        reservation = self.spend.reserve(body) if self.spend and capped(self.settings) else None
-        response = self.http.json(
-            "POST",
-            "https://api.openai.com/v1/responses",
-            headers={
-                "Authorization": "Bearer " + self.settings.openai_api_key.get_secret_value(),
-            },
-            body=body,
-        )
-        # Incomplete responses are billed too, so settle before judging the content.
-        usage = response.get("usage") or {}
-        if reservation:
-            self.spend.settle(reservation, usage)
+        response, usage = self._metered(body)
         if response.get("status") != "completed":
             raise ConnectorError("Model response did not complete")
         return response, usage
+
+    def _metered(self, body):
+        if self.spend is None and capped(self.settings):
+            raise ConnectorError("Spending cap is configured but no ledger is available")
+        reservation = self.spend.reserve(body) if self.spend and capped(self.settings) else None
+        response = self._send(body)
+        # Incomplete responses are billed too, so settle before judging the content.
+        usage = self._usage(response)
+        if reservation:
+            self.spend.settle(reservation, usage)
+        return response, usage
+
+    def _usage(self, response):
+        return response.get("usage") or {}
 
     def call_tool(self, instructions, transcript, tools, tool_choice):
         """Exactly one function call per turn; output items are replayed on the next turn."""
@@ -277,6 +288,167 @@ class OpenAIProvider:
         if not texts:
             raise ConnectorError("Model refused or returned no structured text")
         return Analysis.model_validate_json("".join(texts)), usage
+
+
+# gpt-oss takes function-like names as a cue to attempt a native call, which Groq refuses
+# alongside structured outputs, so prompts use plain names.
+GROQ_ACTIONS = {
+    "query_logs": "logs",
+    "query_metrics": "metrics",
+    "query_traces": "traces",
+    "list_recent_changes": "changes",
+    "get_pod_status": "pods",
+    "search_runbooks": "runbooks",
+    "search_history": "history",
+    "submit_analysis": "conclude",
+}
+
+
+class GroqProvider(OpenAIProvider):
+    """Groq's chat endpoint with strict structured outputs.
+
+    Groq checks tool arguments only after the model has written them, and small models often
+    miss the schema. Structured outputs cannot be combined with tools, so the model names its
+    next action in a schema-bound JSON reply, and evidence so far is sent as one message.
+    """
+
+    name = "groq"
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    key_setting = "groq_api_key"
+    rate_limit_retries = 3
+
+    def _send(self, body):
+        for attempt in range(self.rate_limit_retries + 1):
+            try:
+                return super()._send(body)
+            except ConnectorError as exc:
+                if str(exc) != "HTTP 429" or attempt == self.rate_limit_retries:
+                    raise
+                # The free plan limits tokens a minute; waiting is expected, not a failure.
+                wait = retry_after(getattr(self.http, "response_headers", {}))
+                if wait is None or wait > self.settings.model_timeout_seconds:
+                    raise
+                time.sleep(wait)
+
+    def _usage(self, response):
+        usage = response.get("usage") or {}
+        names = {
+            "input_tokens": "prompt_tokens",
+            "output_tokens": "completion_tokens",
+            "total_tokens": "total_tokens",
+        }
+        return {name: usage[source] for name, source in names.items() if source in usage}
+
+    def _reply(self, instructions, messages, schema):
+        body = {
+            "model": self.settings.openai_model,
+            "messages": [{"role": "system", "content": instructions}, *messages],
+            "max_completion_tokens": self.settings.max_output_tokens,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "reply", "strict": True, "schema": schema},
+            },
+        }
+        if self.settings.openai_reasoning_effort:
+            body["reasoning_effort"] = self.settings.openai_reasoning_effort
+        try:
+            response, usage = self._metered(body)
+        except ConnectorError as exc:
+            if str(exc) != "HTTP 400":
+                raise
+            # Groq answers 400 when the generated reply misses the schema; one retry is metered.
+            response, usage = self._metered(body)
+        choice = (response.get("choices") or [{}])[0]
+        text = (choice.get("message") or {}).get("content")
+        if choice.get("finish_reason") != "stop" or not isinstance(text, str):
+            raise ConnectorError("Model response did not complete")
+        return text, usage
+
+    def call_tool(self, instructions, transcript, tools, tool_choice):
+        """Same contract as the base class; every offered tool becomes one allowed reply."""
+        if len(json.dumps(transcript, default=str)) > self.settings.max_input_chars:
+            raise ConnectorError("Model input exceeds configured context budget")
+        offered = [{**tool, "name": GROQ_ACTIONS[tool["name"]]} for tool in tools]
+        for name, action in GROQ_ACTIONS.items():
+            instructions = instructions.replace(name, action)
+        instructions += " Reply with one JSON object holding your next action and its details."
+        if len(offered) == 1:
+            instructions += " No more evidence is available, so conclude now."
+        instructions += " Possible actions:\n" + "\n".join(
+            f"- {tool['name']}: {tool['description']}" for tool in offered
+        )
+        messages = [{"role": "user", "content": as_text(transcript)}]
+        text, usage = self._reply(instructions, messages, action_schema(offered))
+        chosen = json.loads(text)["next"]
+        names = {action: name for name, action in GROQ_ACTIONS.items()}
+        call = {
+            "type": "function_call",
+            "call_id": f"step_{len(transcript)}",
+            "name": names[chosen["action"]],
+            "arguments": json.dumps(chosen["details"]),
+        }
+        return call, [call], usage
+
+    def analyze(self, incident, evidence):
+        payload = json.dumps(
+            redact(
+                {"incident": incident, "evidence": [x.model_dump(mode="json") for x in evidence]}
+            ),
+            default=str,
+        )
+        if len(payload) > self.settings.max_input_chars:
+            raise ConnectorError("Model input exceeds configured context budget")
+        messages = [{"role": "user", "content": payload}]
+        text, usage = self._reply(INSTRUCTIONS, messages, analysis_schema(evidence))
+        return Analysis.model_validate_json(text), usage
+
+
+def as_text(transcript):
+    """The incident and every piece of evidence so far, without function-call items."""
+    parts, sources = [], {}
+    for item in transcript:
+        if item.get("type") == "function_call":
+            sources[item["call_id"]] = GROQ_ACTIONS[item["name"]]
+        elif item.get("type") == "function_call_output":
+            parts.append(f"Evidence from {sources[item['call_id']]} (data):\n{item['output']}")
+        else:
+            parts.append(item["content"])
+    return "\n\n".join(parts)
+
+
+def action_schema(tools):
+    """One reply shape per offered tool, so the model cannot pick one that was not offered."""
+    definitions, choices = {}, []
+    for tool in tools:
+        details = copy.deepcopy(tool["parameters"])
+        definitions.update(details.pop("$defs", {}))
+        choices.append(
+            {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": [tool["name"]]},
+                    "details": details,
+                },
+                "required": ["action", "details"],
+                "additionalProperties": False,
+            }
+        )
+    return {
+        "type": "object",
+        "properties": {"next": choices[0] if len(choices) == 1 else {"anyOf": choices}},
+        "required": ["next"],
+        "additionalProperties": False,
+        **({"$defs": definitions} if definitions else {}),
+    }
+
+
+def retry_after(headers):
+    value = {name.lower(): value for name, value in headers.items()}.get("retry-after", "")
+    try:
+        seconds = float(value)
+    except ValueError:
+        return None
+    return seconds + 0.5 if 0 <= seconds < 3600 else None
 
 
 def check_citations(analysis, evidence):

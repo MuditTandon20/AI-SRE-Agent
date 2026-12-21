@@ -1,0 +1,64 @@
+name: Public demo runner
+
+# Replays a few synthetic incidents for the hosted read-only demo (docs/hosted-demo.md).
+# Does nothing until the repository variable DEMO_ENABLED is set to true.
+on:
+  schedule:
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: Incidents to investigate (1-30)
+        default: '3'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-runner
+  cancel-in-progress: false
+
+jobs:
+  investigate:
+    if: vars.DEMO_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    # A batch finishes within 30 minutes; the rest is room for setup.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -c constraints.txt -r requirements.txt
+      - name: Investigate
+        run: python -m ai_sre_agent.public_demo --once --batch "$BATCH"
+        env:
+          BATCH: ${{ inputs.batch || '3' }}
+          PUBLIC_DEMO: 'true'
+          DEMO_RUNNER: scheduled
+          API_TOKEN: not-used-by-the-runner
+          POSTGRES_HOST: ${{ secrets.DEMO_DB_HOST }}
+          POSTGRES_PORT: '5432'
+          POSTGRES_DB: ${{ secrets.DEMO_DB_NAME }}
+          POSTGRES_USER: demo_runner
+          POSTGRES_PASSWORD: ${{ secrets.DEMO_DB_PASSWORD }}
+          POSTGRES_SSLMODE: verify-full
+          POSTGRES_SSLROOTCERT: certifi
+          DATABASE_TIMEOUT_SECONDS: '10'
+          DATABASE_STARTUP_TIMEOUT_SECONDS: '60'
+          LLM_PROVIDER: groq
+          LLM_AGENT_LOOP: 'true'
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENAI_MODEL: openai/gpt-oss-20b
+          OPENAI_REASONING_EFFORT: low
+          LLM_DAILY_CALL_CAP: '90'
+          # Groq's free plan does not charge, so reports record a cost of zero.
+          LLM_INPUT_USD_PER_MTOK: '0'
+          LLM_OUTPUT_USD_PER_MTOK: '0'
+          MAX_MODEL_CALLS: '6'
+          MAX_OUTPUT_TOKENS: '2000'
+          # Leaves room to wait out the per-minute token limit.
+          INVESTIGATION_SECONDS: '600'
