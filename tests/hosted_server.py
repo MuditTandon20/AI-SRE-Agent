@@ -1,7 +1,8 @@
 """Serve the API as it is hosted, for browser tests: python tests/hosted_server.py
 
 Uses a throwaway schema in TEST_DATABASE_URL and removes it on a normal exit. Payments go to a
-stand-in inside this process; nothing here contacts Razorpay or Groq.
+stand-in inside this process, or are off with HOSTED_PAYMENTS=off, as on the live site;
+nothing here contacts Razorpay or Groq.
 """
 
 import os
@@ -28,6 +29,13 @@ from ai_sre_agent.migrate import apply_migrations  # noqa: E402
 from ai_sre_agent.public_demo import seed  # noqa: E402
 
 PORT = 8019
+PAYMENTS = {
+    "razorpay_key_id": "rzp_test_key",
+    "razorpay_key_secret": SecretStr("key-secret"),
+    "razorpay_webhook_secret": SecretStr(SECRET),
+    "razorpay_plan_pro": "plan_PRO",
+    "razorpay_plan_team": "plan_TEAM",
+}
 
 
 def main():
@@ -45,11 +53,7 @@ def main():
         llm_agent_loop=True,
         llm_daily_call_cap=50,
         open_signup=True,
-        razorpay_key_id="rzp_test_key",
-        razorpay_key_secret=SecretStr("key-secret"),
-        razorpay_webhook_secret=SecretStr(SECRET),
-        razorpay_plan_pro="plan_PRO",
-        razorpay_plan_team="plan_TEAM",
+        **({} if os.environ.get("HOSTED_PAYMENTS") == "off" else PAYMENTS),
     )
     billing.httpx.request = Razorpay().request
     with psycopg.connect(url, autocommit=True) as admin:

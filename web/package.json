@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:hosted": "playwright test --config playwright.hosted.config.ts"
+    "test:hosted": "playwright test --config playwright.hosted.config.ts",
+    "record:tour": "playwright test --config playwright.tour.config.ts"
   },
   "dependencies": {
     "lucide-react": "1.64.0",

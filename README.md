@@ -4,11 +4,11 @@ Self-hosted incident investigation for developers: receive an alert, gather boun
 
 **Development status:** a working local application with a Next.js console, FastAPI API, PostgreSQL queue and LangGraph worker. The default analyst is a deterministic signature baseline. Ollama/vLLM local inference, OpenAI reasoning and Jev decisions are optional adapters. With OpenAI or Groq, an optional agent loop lets the model choose which read-only evidence tool to call next, within fixed call, time and spending limits. This is not a production-ready release. See [implementation status](docs/implementation-status.md) for verified behavior and outstanding gates.
 
-[Watch the 3 minute 20 second demo](https://github.com/MuditTandon20/AI-SRE-Agent/raw/refs/heads/main/docs/demo/portfolio-demo.webm) · [Verification results](docs/verification/local-verification.json) · [Architecture](docs/architecture.md)
+[Try the live demo](https://ai-sre-agent-tau.vercel.app) · [Watch the 90-second tour](https://github.com/MuditTandon20/AI-SRE-Agent/raw/refs/heads/main/docs/demo/product-tour.webm) · [Testing and accuracy](docs/testing.md) · [Architecture](docs/architecture.md)
 
-![Console displaying a cited fixture investigation and explicit limitations](docs/assets/console-demo.png)
+![Report naming database pool exhaustion as a likely cause, with its evidence, limitations and missing data](docs/assets/console-demo.png)
 
-The captioned recording uses a synthetic fixture with the deterministic analyst and real console/API/worker/database processes. The separate local-model experiment is documented with its quality limitations. Local checks on 22 December 2026 passed **261 Python tests**, **22 frontend unit tests** and **10 browser flows**. These counts are local evidence, not hosted CI or diagnostic-accuracy claims.
+The tour and screenshot show the real website, API and database analysing the built-in sample alert with the rules baseline, not a language model. Local checks on 22 December 2026 passed **261 Python tests**, **22 frontend unit tests** and **10 browser flows**. These counts are local evidence, not hosted CI or diagnostic-accuracy claims.
 
 ## Start here
 

@@ -43,6 +43,11 @@ export function InvestigationReport({ id }: { id: string }) {
     run.data ? `/console/audit?investigation_id=${id}&limit=100` : null,
     completed ? 0 : 3000,
   );
+  // Polling stops with the run, so fetch the events recorded since the last poll.
+  const refreshEvents = events.mutate;
+  useEffect(() => {
+    if (completed) void refreshEvents();
+  }, [completed, refreshEvents]);
   const [tab, setTab] = useState("Overview");
   const [selected, setSelected] = useState<Evidence | null>(null);
   const [actionError, setActionError] = useState("");
