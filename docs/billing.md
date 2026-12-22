@@ -45,7 +45,7 @@ Cancelling stops renewal and keeps the time already paid for. Deleting a workspa
 ## Turn it on
 
 1. **Host it where payments are allowed.** Vercel's Hobby plan is for non-commercial use ([fair use](https://vercel.com/docs/limits/fair-use-guidelines)). Move to Pro before charging anyone.
-2. **Update the database first.** Run `python scripts/setup_neon.py`, which applies migration 009, and only then deploy the new API. The old API works on the new schema; the new API does not work on the old one.
+2. **Update the database first.** Run `python scripts/setup_neon.py`, which applies migration 009, and only then deploy the new API. The new API does not work on the old schema. The old API keeps serving requests on the new one, but its `/ready` check and the demo runner fail until the new code is deployed, so [pause the runner first](hosted-demo.md).
 3. **Create the Razorpay plans.** In test mode, create two monthly plans of exactly ₹799 and ₹2,499.
 4. **Add a webhook** to `https://<your API address>/webhooks/razorpay` with a new secret and all `subscription.*` events.
 5. **Set the API variables:** `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_PRO` and `RAZORPAY_PLAN_TEAM`. Set all five or none.
