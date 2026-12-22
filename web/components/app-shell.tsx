@@ -21,9 +21,11 @@ import {
   LogIn,
   Scale,
   Webhook,
+  CircleUser,
 } from "lucide-react";
 import { DemoModeProvider, MemberProvider, type MemberInfo } from "./demo-mode";
 import { Badge, useApi } from "./shared";
+import { ThemePicker } from "./theme-picker";
 import type { Status } from "@/lib/schemas";
 const links = [
   ["/overview", "Overview", LayoutDashboard],
@@ -41,6 +43,7 @@ const links = [
   ["/policies-audit", "Policies & Audit", ShieldCheck],
   ["/settings", "Settings", Settings],
   ["/setup", "Connect alerts", Webhook],
+  ["/account", "Plan & account", CircleUser],
 ] as const;
 const demoLinks = [
   "/comparison",
@@ -55,7 +58,10 @@ const memberLinks = [
   "/investigations",
   "/setup",
   "/runbooks",
+  "/account",
 ];
+// Pages about a member's own workspace, which a self-hosted console does not have.
+const hostedOnly: string[] = ["/setup", "/account"];
 export function AppShell({
   children,
   demo = false,
@@ -85,7 +91,9 @@ export function AppShell({
       );
   }, [member]);
   const allowed = member ? memberLinks : demo ? demoLinks : null;
-  const visible = links.filter(([path]) => !allowed || allowed.includes(path));
+  const visible = links.filter(([path]) =>
+    allowed ? allowed.includes(path) : !hostedOnly.includes(path),
+  );
   const current = [...links]
     .sort((a, b) => b[0].length - a[0].length)
     .find(([path]) =>
@@ -108,7 +116,7 @@ export function AppShell({
             />
           )}
           <aside className={`sidebar ${open ? "open" : ""}`}>
-            <Link href="/overview" className="brand">
+            <Link href={hosted ? "/" : "/overview"} className="brand">
               <div className="brandmark">
                 <Activity size={24} />
               </div>
@@ -189,6 +197,7 @@ export function AppShell({
                     {data?.ai.provider || "Provider unknown"}
                   </span>
                 )}
+                <ThemePicker />
                 {demo && hosted && !member && (
                   <Link className="button" href="/login">
                     <LogIn size={14} /> Sign in
@@ -243,13 +252,14 @@ export function AppShell({
                 <p className="demobanner" role="note">
                   Every incident here is synthetic. Visitors can look but not
                   change anything. New investigations run on a schedule.
-                  {hosted &&
-                    " Invited developers can sign in to send their own alerts."}
+                  {hosted && " Sign in to send your own alerts."}
                 </p>
               )
             )}
             <main id="main" className="content">
-              {children}
+              <div className="page" key={pathname}>
+                {children}
+              </div>
             </main>
             <footer>
               <span className="dot" /> API:{" "}
@@ -263,7 +273,7 @@ export function AppShell({
               </span>
               <span>Model: {data?.ai.health || "unknown"}</span>
               <span className="footer-end">
-                All timestamps UTC · Self-hosted
+                All timestamps UTC{!hosted && " · Self-hosted"}
               </span>
             </footer>
           </div>

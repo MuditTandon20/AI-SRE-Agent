@@ -9,6 +9,7 @@ import {
 export async function setMemberSession(reply: {
   workspace_id: number;
   username: string;
+  session_version?: number;
 }) {
   (await cookies()).set(
     cookieName,
@@ -17,6 +18,7 @@ export async function setMemberSession(reply: {
       memberSubject({
         workspace: reply.workspace_id,
         username: reply.username,
+        version: reply.session_version ?? 1,
       }),
     ),
     {

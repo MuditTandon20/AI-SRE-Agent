@@ -51,6 +51,8 @@ class Store:
             >= settings.queue_limit
         ):
             raise QueueFull("Investigation queue is full")
+        if settings.execution_mode == "provided":
+            self._count_run(cur, settings)
         saved = cur.execute("SELECT body FROM console_settings WHERE name='ai'").fetchone()
         analyst = (
             saved["body"]
@@ -64,6 +66,23 @@ class Store:
         ).fetchone()
         self.event(cur, incident_id, "investigation.queued", {"mode": row["mode"]}, row["id"])
         return row
+
+    @staticmethod
+    def _count_run(cur, settings):
+        """Apply a workspace's plan. _enqueue holds the queue lock, so parallel requests cannot
+        pass a limit; monthly totals are kept apart from runs, which retention removes."""
+        today = cur.execute(
+            "SELECT count(*) AS n FROM investigations WHERE created_at > now() - interval '1 day'"
+        ).fetchone()["n"]
+        if today >= settings.workspace_runs_per_day:
+            raise QueueFull(f"Limit: {settings.workspace_runs_per_day} investigations a day")
+        month = cur.execute(
+            "INSERT INTO workspace_usage (runs) VALUES (1) ON CONFLICT (workspace_id,month) "
+            "DO UPDATE SET runs=workspace_usage.runs+1 RETURNING runs"
+        ).fetchone()["runs"]
+        allowed = settings.workspace_runs_per_month
+        if allowed is not None and month > allowed:
+            raise QueueFull(f"Limit: {allowed} investigations a month")
 
     def enqueue(self, incident_id, settings, scenario=None):
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:

@@ -1,11 +1,13 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Copy, KeyRound, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { mutation } from "@/lib/api-client";
+import type { PlanName } from "@/lib/plans";
 import { Badge, Head, State, useApi } from "./shared";
 
-type Workspace = {
+export type Workspace = {
   id: number;
   name: string;
   member: string;
@@ -13,13 +15,23 @@ type Workspace = {
   has_groq_key: boolean;
   groq_model: string;
   endpoints: { alerts: string; incidents: string };
+  plan: PlanName | "invited";
+  subscription: {
+    plan: PlanName;
+    status: string;
+    paid_until: string | null;
+    renews: boolean;
+  } | null;
+  billing: { available: boolean; test_mode: boolean };
   usage: {
+    runs_this_month: number;
     alerts_last_hour: number;
     runs_last_day: number;
     incidents: number;
     model_requests_today: number;
   };
   limits: {
+    runs_per_month: number | null;
     alerts_per_hour: number;
     runs_per_day: number;
     incidents: number;
@@ -328,7 +340,10 @@ export function Setup() {
           </div>
           <div className="grid cols2 space">
             <div className="card">
-              <h2>Fair-use limits</h2>
+              <div className="cardhead">
+                <h2>Your limits</h2>
+                <Link href="/account">Plan &amp; account →</Link>
+              </div>
               <ul>
                 <li>
                   Alerts this hour: {data.usage.alerts_last_hour} of{" "}

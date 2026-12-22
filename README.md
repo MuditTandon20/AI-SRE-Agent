@@ -8,7 +8,7 @@ Self-hosted incident investigation for developers: receive an alert, gather boun
 
 ![Console displaying a cited fixture investigation and explicit limitations](docs/assets/console-demo.png)
 
-The captioned recording uses a synthetic fixture with the deterministic analyst and real console/API/worker/database processes. The separate local-model experiment is documented with its quality limitations. Local checks on 17 December 2026 passed **208 Python tests**, **9 frontend unit tests** and **4 browser flows**. These counts are local evidence, not hosted CI or diagnostic-accuracy claims.
+The captioned recording uses a synthetic fixture with the deterministic analyst and real console/API/worker/database processes. The separate local-model experiment is documented with its quality limitations. Local checks on 22 December 2026 passed **261 Python tests**, **22 frontend unit tests** and **9 browser flows**. These counts are local evidence, not hosted CI or diagnostic-accuracy claims.
 
 ## Start here
 
@@ -16,6 +16,8 @@ The captioned recording uses a synthetic fixture with the deterministic analyst 
 | --- | --- |
 | Understand the whole codebase, step by step | [Hinglish walkthrough](docs/codebase-walkthrough.md) |
 | Understand components and trust boundaries | [Architecture](docs/architecture.md) |
+| Offer plans, sign-up and payments | [Plans and payments](docs/billing.md) |
+| See what was tested, and accuracy on real faults | [Testing and accuracy](docs/testing.md) |
 | Send your own alerts to the hosted agent (invite only) | [Use it on your system](docs/use-on-your-system.md) |
 | Put a read-only demo on the internet | [Free hosting without a card](docs/hosted-demo.md) or [one VM](docs/public-demo.md) |
 | Present a reliable 3–5 minute demo | [Demo script and recording](docs/portfolio-demo.md) |
@@ -103,7 +105,7 @@ For identical historical incident replays across LLMs, see the
 success, cost per resolved incident, p95 inference latency and simulated
 remediation safety/reliability, with provider-neutral command adapters.
 
-Set `TEST_DATABASE_URL` privately for PostgreSQL integration tests; otherwise they skip. Thirty synthetic scenario variants test known signatures and abstention, not general diagnostic accuracy. CI runs database tests and a container build without paid model credentials.
+Set `TEST_DATABASE_URL` privately for PostgreSQL integration tests; otherwise they skip. Thirty synthetic scenario variants test known signatures and abstention, not general diagnostic accuracy. On 215 real injected faults, the rules baseline named no cause; [a model is needed](docs/testing.md#accuracy-on-real-faults). CI runs database tests and a container build without paid model credentials.
 
 For native development, run `python -m ai_sre_agent.migrate`, `python -m uvicorn main:app --reload`, and `python -m ai_sre_agent.worker` with configured PostgreSQL credentials. See [native setup](docs/getting-started.md).
 

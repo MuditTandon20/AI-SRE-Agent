@@ -2,6 +2,12 @@
 
 This document distinguishes implemented code from release acceptance. Full production readiness and external-provider verification cannot be established from local fixture tests.
 
+## Product release (22 December 2026)
+
+Plans, sign-up, payments, account pages, themes and stronger browser and session security are implemented and pass local tests. See [testing and accuracy](testing.md) and [plans and payments](billing.md).
+
+Still open: a real Razorpay payment, model accuracy on real faults, migration 009 in production, legal review of the public terms, and an independent security test.
+
 ## Codebase review and portfolio demonstration (28 November 2026)
 
 The latest review, fresh test results, recorded browser demo and controlled real local-model experiment are tracked in [code review](code-review.md). Use [the walkthrough](codebase-walkthrough.md) for actual file/control flow, [the demo guide](portfolio-demo.md) for presentation, and [interview preparation](interview-guide.md) for project-specific questions. Historical results below remain historical; current named accounts, shared provider request limits and restore tooling supersede their earlier implementation deferrals. Production/external acceptance gates remain open.

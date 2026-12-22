@@ -41,6 +41,28 @@ flowchart TB
 
 The local inference endpoint is operator-configured. Selecting `custom_endpoint` does not establish that the destination is physically local or private; the installation owner controls data egress. The model has no database/executor credentials, no arbitrary query destination and no shell capability in the investigation workflow. The historical replay CLI separately runs trusted operator-configured adapter commands; incident input cannot choose those commands.
 
+### Hosted workspaces, accounts and payments
+
+```mermaid
+flowchart LR
+    Visitor[Visitor or member] --> Web[Next.js: public pages, session, path allowlist]
+    Web -->|API token + member + session version| API[FastAPI: plan limits]
+    Alerts[Member's alert source] -->|Workspace key| API
+    API -->|sre_tenant; row-level security| DB[(PostgreSQL)]
+    API -->|Create or cancel subscription| Razorpay
+    Visitor -->|Pays on Razorpay's page| Razorpay
+    Razorpay -->|Signed webhook| API
+```
+
+- **Sessions.** A member's cookie carries a session version, which the API compares with `members.session_version` on every request. Changing or resetting a password raises it, which ends every other session.
+- **Limits.** The plan sets them. The database counts daily and monthly runs under the queue lock, so parallel requests cannot exceed them. The monthly count is kept in `workspace_usage`, so deleting old incidents does not give runs back.
+- **Restricted login.** `sre_tenant` cannot change passwords, subscriptions or workspaces directly. It calls functions from migration 009, and those for passwords and deletion act only on the request's own workspace.
+- **Public endpoints.** Besides `/health`, only `/webhooks/razorpay` works without the API token or a workspace key. It accepts only bodies signed with the webhook secret.
+- **Browser policy.** `web/proxy.ts` gives each page a new nonce, and only scripts carrying it run.
+- **Themes.** `web/app/themes.css` holds the colours of each theme. The choice is a cookie read on the server, so a page never flashes the wrong theme. Animations stop when the device asks for reduced motion.
+
+See [plans and payments](billing.md).
+
 ## Data model and lifecycles
 
 ```mermaid
@@ -55,6 +77,10 @@ erDiagram
     investigations ||--o{ investigation_reviews : reviewed
     incidents ||--o{ historical_documents : archived
     incidents ||--o{ remediation_proposals : proposes
+    workspaces ||--o{ incidents : owns
+    workspaces ||--o{ members : has
+    workspaces ||--o{ workspace_usage : counts
+    workspaces ||--o{ subscriptions : pays
 ```
 
 Operational incident state is `open -> acknowledged -> resolved`, changed by an engineer. Investigation state is `queued -> running -> completed/failed/cancelled`, with eligible failures/reclaimed leases returning to execution. A completed report does not resolve the operational incident. Provider/model selection is snapshotted at enqueue so later console activation does not silently change an accepted run.

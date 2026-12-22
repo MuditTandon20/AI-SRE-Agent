@@ -225,7 +225,7 @@ export function Dependencies() {
                 const p = points.get(node.id)!;
                 return (
                   <g key={node.id}>
-                    <circle cx={p.x} cy={p.y} r="9" fill="#6366f1" />
+                    <circle cx={p.x} cy={p.y} r="9" fill="var(--accent)" />
                     <text
                       x={p.x}
                       y={p.y + 28}

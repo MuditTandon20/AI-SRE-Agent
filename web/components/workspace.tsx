@@ -22,6 +22,7 @@ import {
   State,
   useApi,
 } from "./shared";
+import { CountUp } from "./count-up";
 import { useDemoMode, useMember } from "./demo-mode";
 
 interface OverviewData {
@@ -200,6 +201,14 @@ export function Overview() {
     10000,
   );
   const status = useApi<Status>("/console/status", 15000);
+  const workspace = useApi<{ has_groq_key: boolean }>(
+    member ? "/workspace" : null,
+  );
+  // A member's runs use the member's own key; the site's status describes the demo.
+  const analyst = !member
+    ? status.data?.ai.provider
+    : workspace.data &&
+      (workspace.data.has_groq_key ? "Groq" : "Rules baseline");
   const metrics = [
     [
       "Open incidents",
@@ -221,7 +230,7 @@ export function Overview() {
     ],
     [
       "Analyst provider",
-      status.data?.ai.provider,
+      analyst,
       BrainCircuit,
       "Qualitative, uncalibrated confidence",
     ],
@@ -258,7 +267,13 @@ export function Overview() {
               <span className="statlabel">{label}</span>
               <Icon size={17} />
             </div>
-            <div className="statvalue">{value ?? "—"}</div>
+            <div className="statvalue">
+              {typeof value === "number" ? (
+                <CountUp value={value} />
+              ) : (
+                (value ?? "—")
+              )}
+            </div>
             <p className="tiny muted">{foot}</p>
           </div>
         ))}

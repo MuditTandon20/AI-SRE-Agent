@@ -20,6 +20,7 @@ import {
   safeSource,
 } from "@/lib/schemas";
 import { useDemoMode, useMember } from "./demo-mode";
+import { Pipeline } from "./pipeline";
 import { Badge, Events, Head, State, useApi } from "./shared";
 
 const allTabs = [
@@ -208,6 +209,9 @@ export function InvestigationReport({ id }: { id: string }) {
           </div>
           {run.data.error && <p>Error category: {run.data.error}</p>}
         </div>
+      )}
+      {run.data && active && (
+        <Pipeline run={run.data} events={events.data?.items ?? []} />
       )}
       {active && (
         <div className="callout" role="status">

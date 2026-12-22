@@ -57,17 +57,11 @@ Repeats of the same alert are grouped into one incident.
 
 ## Limits
 
-Each workspace can send:
+Limits depend on [your plan](billing.md#plans). A workspace made from an invite can send 30 alerts an hour and run 20 investigations a day, and keeps up to 500 incidents for 30 days each.
 
-- 30 alerts an hour;
-- 20 investigations a day.
+The request limit is 256 KB. The site shows your usage on **Plan & account**, where you can also change your password or delete the workspace.
 
-It keeps:
-
-- up to 500 incidents;
-- each for 30 days.
-
-The request limit is 256 KB. The site shows your usage on **Connect alerts**.
+Without a Groq key, only nine known error names are recognised, so most incidents end as "insufficient evidence".
 
 ## Your data
 

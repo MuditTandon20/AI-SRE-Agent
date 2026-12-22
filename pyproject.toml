@@ -24,7 +24,7 @@ dependencies = {file = ["requirements.txt"]}
 include = ["ai_sre_agent*"]
 
 [tool.setuptools.package-data]
-ai_sre_agent = ["migrations/*.sql", "runbooks/*.md"]
+ai_sre_agent = ["migrations/*.sql", "runbooks/*.md", "plans.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

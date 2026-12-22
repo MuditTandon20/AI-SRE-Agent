@@ -2,6 +2,16 @@
 
 ## Unreleased — 0.1.0 development
 
+### Product release (December 2026)
+
+- **Apply migration 009 before deploying this API** (`python scripts/setup_neon.py`). It adds plans, monthly usage, subscriptions and session versions.
+- Add Free, Pro and Team plans, optional open sign-up and Razorpay subscriptions. All are off by default. See `docs/billing.md`.
+- Add public home, pricing, terms, privacy and refund pages, and a **Plan & account** page with usage, password change and workspace deletion.
+- Add six colour themes plus one that follows the device, larger text and more animation. Reduced-motion settings are respected.
+- Security: pages use a per-request script nonce instead of allowing inline scripts; changing a password ends other sessions; sign-in refusals no longer reveal whether a name exists or is locked; many more key and token formats are masked before storage; OpenTelemetry is updated for CVE-2026-126360.
+- Self-hosted consoles no longer list **Connect alerts**, which only works in hosted workspaces.
+- Add `scripts/reset_password.py`, the RCAEval benchmark, hosted browser tests, and CI for CodeQL, Bandit, pip-audit and Dependabot. Browser tests now use the production build. See `docs/testing.md`.
+
 ### Public demo and LLM agent loop (December 2026)
 
 - Add Groq as an agent-loop provider and `LLM_DAILY_CALL_CAP` for free plans limited by requests a day. Groq replies use strict structured outputs, because its tool calls are not held to a schema.

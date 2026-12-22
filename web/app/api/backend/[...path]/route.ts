@@ -59,6 +59,7 @@ async function handle(
       // The API acts for this workspace only because the console's token comes with it.
       headers["X-Workspace-Id"] = String(member.workspace);
       headers["X-Member"] = member.username;
+      headers["X-Member-Session"] = String(member.version);
     }
     const body = request.method === "GET" ? undefined : await request.text();
     if (body && Buffer.byteLength(body) > 262144)

@@ -183,6 +183,7 @@ export function AnalystComparison() {
                           />
                           <small>
                             <Link
+                              prefetch={false}
                               href={`/investigations/${row.llm.investigation_id}`}
                             >
                               Open report →

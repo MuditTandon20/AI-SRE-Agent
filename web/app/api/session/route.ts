@@ -58,15 +58,10 @@ async function memberLogin(request: Request) {
         {
           detail:
             reply.status === 401
-              ? "Wrong username or password"
-              : reply.status === 429
-                ? "Too many failed sign-ins; try again in 15 minutes"
-                : "Sign-in is unavailable right now",
+              ? "Wrong username or password, or too many attempts. After ten, wait 15 minutes."
+              : "Sign-in is unavailable right now",
         },
-        {
-          status:
-            reply.status === 401 || reply.status === 429 ? reply.status : 503,
-        },
+        { status: reply.status === 401 ? 401 : 503 },
       );
     }
     await setMemberSession(await reply.json());

@@ -3,6 +3,7 @@
 import base64
 import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -254,7 +255,12 @@ def test_keys_invites_and_sign_in_are_checked(hosted):
     for _ in range(10):
         bad = client.post("/auth/login", json={**good, "password": "wrong password"})
         assert bad.status_code == 401
-    assert client.post("/auth/login", json=good).status_code == 429
+    # A locked account answers exactly like a wrong password or an unknown name.
+    locked = client.post("/auth/login", json=good)
+    unknown = client.post("/auth/login", json={**good, "username": "nobody"})
+    assert (locked.status_code, locked.json()) == (401, unknown.json())
+    conn.execute("UPDATE members SET locked_until=now()")
+    assert client.post("/auth/login", json=good).status_code == 200
 
 
 @pytest.mark.integration
@@ -432,3 +438,20 @@ def test_workspace_routes_do_not_exist_outside_hosted_mode(settings, fake_pool):
         client.headers["Authorization"] = "Bearer " + TOKEN
         for path in ("/v1/incidents", "/v1/alerts", "/auth/login", "/workspace/test-alert"):
             assert client.post(path, json={}).status_code == 404
+
+
+def test_owner_can_reset_a_forgotten_password(hosted, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from reset_password import reset
+
+    client, conn, _ = hosted
+    sign_up(client, conn)
+    old = client.post("/auth/login", json={"username": "asha", "password": "long enough password"})
+    password = reset(conn, " Asha ")
+    assert reset(conn, "nobody") is None
+    refused = client.post(
+        "/auth/login", json={"username": "asha", "password": "long enough password"}
+    )
+    new = client.post("/auth/login", json={"username": "asha", "password": password})
+    assert refused.status_code == 401 and new.status_code == 200
+    assert new.json()["session_version"] == old.json()["session_version"] + 1

@@ -22,7 +22,7 @@ Invited developers can also sign in and send their own alerts to a private works
 
 ## Security
 
-- The API is reachable from the internet, so everything except `/health` needs the token that only the website's server holds. Only a short list of reads is allowed even with it.
+- The API is reachable from the internet, so everything needs the token that only the website's server holds, except `/health`, alerts sent with a workspace key and Razorpay's signed webhook. Only a short list of reads is allowed even with it.
 - The API logs in as `app_tenant`. Row-level security limits it to the signed-in member's workspace, and public visitors' requests run in read-only transactions on the demo workspace. It cannot change the demo or the schema. The runner's account can add and prune demo runs only.
 - Each workspace's Groq key is encrypted with `DATA_KEY`, which only the API holds.
 - Only GitHub Actions holds the Groq key. The workflow does not run for pull requests, so forks cannot read its secrets.
@@ -37,9 +37,9 @@ Invited developers can also sign in and send their own alerts to a private works
 5. **Create the website project on Vercel** from this repository with root directory `web`. Import `vercel-web.env` and add `API_BASE_URL` with the API project's `https://` address.
 6. **Fill the first results.** In GitHub Actions, run **Public demo runner** with a batch of 15.
 
-After a release that adds a migration, run `python scripts/setup_neon.py` again.
+After a release that adds a migration, run `python scripts/setup_neon.py` again **before** merging to `main`, because merging deploys the new API. If the migration changes how demo runs are saved, pause the runner first with `gh variable set DEMO_ENABLED --body false`.
 
-To invite a developer, run `python scripts/invite.py --note "name"` and send them the printed link.
+To invite a developer, run `python scripts/invite.py --note "name"` and send them the printed link. To let anyone sign up, or to charge, see [plans and payments](billing.md).
 
 The owner connection string is only for this script. Vercel and GitHub get the restricted logins.
 

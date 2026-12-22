@@ -12,6 +12,10 @@ import { scryptSync } from "node:crypto";
 import { allowed, allowedMember, allowedPublic } from "../lib/proxy-policy";
 import { admit, clientKey, overall, perClient } from "../lib/rate-limit";
 import { runLabel, safeSource } from "../lib/schemas";
+import { NextRequest } from "next/server";
+import { checkoutAddress } from "../lib/plans";
+import { pipelineStep } from "../components/pipeline";
+import { proxy } from "../proxy";
 describe("console access boundary", () => {
   vi.stubEnv("SESSION_SECRET", "test-only-session-secret-at-least-32-chars");
   it("rejects forged, absent and expired sessions", () => {
@@ -136,13 +140,60 @@ describe("console access boundary", () => {
     expect(runLabel({ ...run, status: "cancelled" })).toBe("cancelled");
   });
 });
+describe("payment and progress", () => {
+  it("sends members only to Razorpay's own pages", () => {
+    expect(checkoutAddress("https://rzp.io/i/abc")).toBe(
+      "https://rzp.io/i/abc",
+    );
+    expect(checkoutAddress("https://api.razorpay.com/v1/t/x")).toBeTruthy();
+    for (const bad of [
+      "http://rzp.io/i/abc",
+      "https://rzp.io.evil.example/",
+      "https://evilrazorpay.com/",
+      "https://rzp.io@evil.example/",
+      "javascript:alert(1)",
+      undefined,
+    ])
+      expect(checkoutAddress(bad), String(bad)).toBeNull();
+  });
+  it("shows a run's step from recorded events only", () => {
+    const events = [
+      { kind: "investigation.started" },
+      { kind: "tool.completed" },
+    ];
+    expect(pipelineStep({ status: "queued" }, events)).toBe(0);
+    expect(pipelineStep({ status: "running" }, events)).toBe(1);
+    expect(
+      pipelineStep({ status: "running" }, [
+        ...events,
+        { kind: "model.decision" },
+      ]),
+    ).toBe(2);
+    expect(pipelineStep({ status: "completed" }, events)).toBe(4);
+  });
+  it("puts a fresh nonce in every page's policy and none on API replies", () => {
+    const visit = (path: string) =>
+      proxy(new NextRequest("http://localhost:3000" + path)).headers.get(
+        "content-security-policy",
+      );
+    const first = visit("/login")!;
+    const scripts = first.split("; ").find((x) => x.startsWith("script-src"))!;
+    expect(scripts).toMatch(/'nonce-[A-Za-z0-9+/=]{20,}'/);
+    expect(scripts).not.toContain("unsafe-inline");
+    expect(visit("/login")).not.toBe(first);
+    expect(visit("/api/session")).toBeNull();
+  });
+});
 describe("hosted workspace members", () => {
   vi.stubEnv("SESSION_SECRET", "test-only-session-secret-at-least-32-chars");
   it("reads a member only from a signed member session", () => {
-    const member = { workspace: 7, username: "asha" };
+    const member = { workspace: 7, username: "asha", version: 3 };
     expect(
       sessionMember(makeSession(Date.now(), memberSubject(member))),
     ).toEqual(member);
+    // Sessions from before versions existed are version 1.
+    expect(sessionMember(makeSession(Date.now(), "m:7:asha"))?.version).toBe(1);
+    expect(sessionMember(makeSession(Date.now(), "m:7:asha:0"))).toBeNull();
     expect(sessionMember(makeSession(Date.now(), "legacy"))).toBeNull();
     expect(sessionMember(makeSession(Date.now(), "m:7:Bad Name"))).toBeNull();
     const forged = makeSession(Date.now(), memberSubject(member)).replace(
@@ -163,6 +214,8 @@ describe("hosted workspace members", () => {
       ["PUT", "workspace/groq-key"],
       ["DELETE", "workspace/groq-key"],
       ["PATCH", "incidents/4/status"],
+      ["POST", "workspace/billing/checkout"],
+      ["POST", "workspace/billing/cancel"],
     ])
       expect(allowedMember(method, path), path).toBe(true);
     for (const [method, path] of [
@@ -173,6 +226,10 @@ describe("hosted workspace members", () => {
       ["GET", "history"],
       ["POST", "v1/incidents"],
       ["DELETE", "workspace"],
+      ["POST", "workspace/delete"],
+      ["POST", "workspace/password"],
+      ["POST", "auth/signup"],
+      ["POST", "webhooks/razorpay"],
     ])
       expect(allowedMember(method, path), path).toBe(false);
   });
