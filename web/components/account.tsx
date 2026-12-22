@@ -125,9 +125,7 @@ function Upgrade({ workspace }: { workspace: Workspace }) {
         action={(name) =>
           name === plan ? (
             <span className="planstate">Your plan</span>
-          ) : name === "free" ? null : !billing.available ? (
-            <span className="planstate">Not on sale yet</span>
-          ) : (
+          ) : name === "free" ? null : (
             <button
               className={name === "pro" ? "primary" : ""}
               disabled={busy !== null || !!subscription?.renews}
@@ -166,12 +164,10 @@ function Upgrade({ workspace }: { workspace: Workspace }) {
           {error}
         </p>
       )}
-      {billing.available && (
-        <p className="muted tiny">
-          You pay on Razorpay&apos;s page. The plan starts when Razorpay
-          confirms the payment, usually within a minute.
-        </p>
-      )}
+      <p className="muted tiny">
+        You pay on Razorpay&apos;s page. The plan starts when Razorpay confirms
+        the payment, usually within a minute.
+      </p>
     </section>
   );
 }
@@ -307,7 +303,7 @@ export function Account() {
       {data && (
         <>
           <CurrentPlan workspace={data} refresh={() => mutate()} />
-          <Upgrade workspace={data} />
+          {data.billing.available && <Upgrade workspace={data} />}
           <div className="grid cols2 space">
             <Password />
             <DeleteWorkspace name={data.name} />

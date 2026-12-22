@@ -35,5 +35,13 @@ export default defineConfig({
       timeout: 60000,
       env,
     },
+    {
+      // Nothing on sale: the site falls back to this when the API offers no paid plan.
+      command: "npm run start -- --port 3037",
+      url: "http://127.0.0.1:3037/login",
+      reuseExistingServer: false,
+      timeout: 60000,
+      env: { ...env, API_BASE_URL: "http://127.0.0.1:1" },
+    },
   ],
 });

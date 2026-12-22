@@ -33,26 +33,19 @@ const questions = [
 export default async function Pricing() {
   if (!hostedWorkspaces()) notFound();
   const offer = await currentOffer();
+  if (!offer.paid_plans) notFound();
   const perRun = plans.pro.price / plans.pro.limits.runs_per_month;
   return (
-    <Site openSignup={offer.open_signup}>
+    <Site openSignup={offer.open_signup} paidPlans>
       <section className="band first">
         <h1>Pay for the month, not for each incident.</h1>
         <p className="lead muted">
           At full use, {plans.pro.name} works out at {rupees(perRun)} an
           investigation. Every plan has the same agent and the same report.
         </p>
-        {!offer.paid_plans && (
-          <p className="callout" role="note">
-            Paid plans are not on sale yet. These are the prices they will open
-            with.
-          </p>
-        )}
         <PlanCards
           action={(name) =>
-            name !== "free" && !offer.paid_plans ? (
-              <span className="planstate">Not on sale yet</span>
-            ) : offer.open_signup ? (
+            offer.open_signup ? (
               <Link
                 className={`button ${name === "pro" ? "primary" : ""}`}
                 href="/signup"

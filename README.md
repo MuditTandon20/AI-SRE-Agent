@@ -8,7 +8,7 @@ Self-hosted incident investigation for developers: receive an alert, gather boun
 
 ![Console displaying a cited fixture investigation and explicit limitations](docs/assets/console-demo.png)
 
-The captioned recording uses a synthetic fixture with the deterministic analyst and real console/API/worker/database processes. The separate local-model experiment is documented with its quality limitations. Local checks on 22 December 2026 passed **261 Python tests**, **22 frontend unit tests** and **9 browser flows**. These counts are local evidence, not hosted CI or diagnostic-accuracy claims.
+The captioned recording uses a synthetic fixture with the deterministic analyst and real console/API/worker/database processes. The separate local-model experiment is documented with its quality limitations. Local checks on 22 December 2026 passed **261 Python tests**, **22 frontend unit tests** and **10 browser flows**. These counts are local evidence, not hosted CI or diagnostic-accuracy claims.
 
 ## Start here
 

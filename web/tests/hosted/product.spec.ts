@@ -41,6 +41,19 @@ test("a visitor can read every public page without an account", async ({
   ).toBeVisible();
 });
 
+test("with payments off, nothing on the site is for sale", async ({ page }) => {
+  const site = "http://127.0.0.1:3037";
+  for (const path of ["/pricing", "/refunds"]) {
+    await page.goto(site + path);
+    await expect(page.locator("body")).toContainText("could not be found");
+    await expect(page.locator("body")).not.toContainText(/₹|Razorpay/);
+  }
+  for (const path of ["/", "/terms", "/privacy"]) {
+    expect((await page.goto(site + path))?.status(), path).toBe(200);
+    await expect(page.locator("body")).not.toContainText(/₹|Razorpay|Pricing/);
+  }
+});
+
 test("an inline script without the nonce does not run", async ({ page }) => {
   await page.goto("/");
   const ran = await page.evaluate(() => {
@@ -59,7 +72,9 @@ test("an inline script without the nonce does not run", async ({ page }) => {
 test("the chosen theme survives a reload with no flash", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Colour theme" }).click();
-  await page.getByRole("radio", { name: "Ember" }).check();
+  // The choice shows once the colour transition starts, a frame after the click.
+  await page.getByRole("radio", { name: "Ember" }).click();
+  await expect(page.getByRole("radio", { name: "Ember" })).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "ember");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("radio", { name: "Ember" })).toHaveCount(0);

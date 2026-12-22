@@ -5,7 +5,7 @@
 ### Product release (December 2026)
 
 - **Apply migration 009 before deploying this API** (`python scripts/setup_neon.py`). It adds plans, monthly usage, subscriptions and session versions.
-- Add Free, Pro and Team plans, optional open sign-up and Razorpay subscriptions. All are off by default. See `docs/billing.md`.
+- Add Free, Pro and Team plans, optional open sign-up and Razorpay subscriptions. All are off by default, and while payments are off the site shows no prices. See `docs/billing.md`.
 - Add public home, pricing, terms, privacy and refund pages, and a **Plan & account** page with usage, password change and workspace deletion.
 - Add six colour themes plus one that follows the device, larger text and more animation. Reduced-motion settings are respected.
 - Security: pages use a per-request script nonce instead of allowing inline scripts; changing a password ends other sessions; sign-in refusals no longer reveal whether a name exists or is locked; many more key and token formats are masked before storage; OpenTelemetry is updated for CVE-2026-126360.

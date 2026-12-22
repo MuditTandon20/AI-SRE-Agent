@@ -19,9 +19,9 @@ export async function LegalPage({
   children: React.ReactNode;
 }) {
   const { name, email, address } = operator();
-  const { open_signup } = await currentOffer();
+  const { open_signup, paid_plans } = await currentOffer();
   return (
-    <Site openSignup={open_signup}>
+    <Site openSignup={open_signup} paidPlans={paid_plans}>
       <article className="prose">
         <h1>{title}</h1>
         <p className="muted">Last updated {updated}</p>
@@ -34,10 +34,7 @@ export async function LegalPage({
             {email && <a href={`mailto:${email}`}>{email}</a>}
           </p>
         ) : (
-          <p>
-            Contact details are not published yet. Paid plans stay closed until
-            they are.
-          </p>
+          <p>Contact details are not published yet.</p>
         )}
       </article>
     </Site>

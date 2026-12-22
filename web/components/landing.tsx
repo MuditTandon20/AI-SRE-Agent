@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { plans, rupees } from "@/lib/plans";
+import type { Offer } from "@/lib/offer";
 import { Site } from "./site";
 
 const steps = [
@@ -45,9 +46,10 @@ const promises = [
     "The database itself keeps workspaces apart, and common secrets are masked before storage.",
   ],
 ] as const;
-export function Landing({ openSignup }: { openSignup: boolean }) {
+export function Landing({ offer }: { offer: Offer }) {
+  const { open_signup: openSignup, paid_plans: paidPlans } = offer;
   return (
-    <Site openSignup={openSignup}>
+    <Site openSignup={openSignup} paidPlans={paidPlans}>
       <section className="hero">
         <div className="herotext">
           <h1>Know the likely cause before you open the third dashboard.</h1>
@@ -128,13 +130,18 @@ export function Landing({ openSignup }: { openSignup: boolean }) {
             Free for {plans.free.limits.runs_per_month} investigations a month
           </h2>
           <p className="muted">
-            {plans.pro.name} is {rupees(plans.pro.price)} a month for{" "}
-            {plans.pro.limits.runs_per_month}. No per-seat price.
+            {paidPlans
+              ? `${plans.pro.name} is ${rupees(plans.pro.price)} a month for ${plans.pro.limits.runs_per_month}. No per-seat price.`
+              : openSignup
+                ? "No card needed. There is nothing to buy."
+                : "New workspaces are by invite for now. There is nothing to buy."}
           </p>
         </div>
-        <Link className="button large" href="/pricing">
-          Compare plans
-        </Link>
+        {paidPlans && (
+          <Link className="button large" href="/pricing">
+            Compare plans
+          </Link>
+        )}
       </section>
     </Site>
   );

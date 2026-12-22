@@ -2,6 +2,8 @@
 
 Everything here is off until you set it, and applies only to hosted workspaces (`HOSTED_WORKSPACES=true`). Self-hosting stays free under the MIT licence.
 
+**While the Razorpay values are unset, the whole product is free.** The website then shows no prices, paid plans, refund page or mention of payment, and no card or paid hosting is needed. This is how the project runs today.
+
 ## Plans
 
 | | Free | Pro | Team |
@@ -61,6 +63,6 @@ A member who forgot their password cannot reset it alone, because no email addre
 python scripts/reset_password.py username
 ```
 
-It prints a temporary password once and ends their sessions.
+It asks you for a temporary password without showing it, and ends their sessions. Send it to them privately.
 
 Why Razorpay: Stripe accounts in India are [by invitation only](https://support.stripe.com/questions/stripe-accounts-are-invite-only-in-india).

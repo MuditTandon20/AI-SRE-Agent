@@ -6,9 +6,11 @@ import { ThemePicker } from "./theme-picker";
 export function Site({
   children,
   openSignup = false,
+  paidPlans = false,
 }: {
   children: React.ReactNode;
   openSignup?: boolean;
+  paidPlans?: boolean;
 }) {
   return (
     <div className="site">
@@ -24,7 +26,7 @@ export function Site({
         </Link>
         <nav className="sitenav" aria-label="Site">
           <Link href="/comparison">Live demo</Link>
-          <Link href="/pricing">Pricing</Link>
+          {paidPlans && <Link href="/pricing">Pricing</Link>}
         </nav>
         <div className="row">
           <ThemePicker />
@@ -40,10 +42,10 @@ export function Site({
       </header>
       <main id="main">{children}</main>
       <footer>
-        <Link href="/pricing">Pricing</Link>
+        {paidPlans && <Link href="/pricing">Pricing</Link>}
         <Link href="/terms">Terms</Link>
         <Link href="/privacy">Privacy</Link>
-        <Link href="/refunds">Cancellation and refunds</Link>
+        {paidPlans && <Link href="/refunds">Cancellation and refunds</Link>}
         <span className="footer-end">
           The agent suggests causes. It never changes your systems.
         </span>

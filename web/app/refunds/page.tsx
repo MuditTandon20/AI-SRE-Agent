@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { LegalPage } from "@/components/legal";
+import { currentOffer } from "@/lib/offer";
 import { hostedWorkspaces } from "@/lib/public-demo";
 
 export const metadata: Metadata = {
   title: "Cancellation and refunds · AI SRE Agent",
 };
-export default function Refunds() {
-  if (!hostedWorkspaces()) notFound();
+export default async function Refunds() {
+  if (!hostedWorkspaces() || !(await currentOffer()).paid_plans) notFound();
   return (
     <LegalPage title="Cancellation and refunds" updated="22 December 2026">
       <h2>Cancel at any time</h2>

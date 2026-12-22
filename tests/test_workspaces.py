@@ -447,8 +447,9 @@ def test_owner_can_reset_a_forgotten_password(hosted, monkeypatch):
     client, conn, _ = hosted
     sign_up(client, conn)
     old = client.post("/auth/login", json={"username": "asha", "password": "long enough password"})
-    password = reset(conn, " Asha ")
-    assert reset(conn, "nobody") is None
+    password = "a temporary password"
+    assert reset(conn, " Asha ", password)
+    assert not reset(conn, "nobody", password)
     refused = client.post(
         "/auth/login", json={"username": "asha", "password": "long enough password"}
     )

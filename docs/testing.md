@@ -8,7 +8,7 @@
 | Python lint | `python -m ruff check .` | clean |
 | Console unit tests | `npm test` in `web` | 22 passed |
 | Self-hosted console in a browser | `npm run test:e2e` | 4 passed |
-| Hosted product in a browser | `npm run test:hosted` | 5 passed |
+| Hosted product in a browser | `npm run test:hosted` | 6 passed |
 | Python code scan | `bandit -r ai_sre_agent scripts main.py -ll` | no real finding; see below |
 | Python dependencies | `pip-audit -r constraints.txt --no-deps --disable-pip` | only orjson, which has no fix |
 

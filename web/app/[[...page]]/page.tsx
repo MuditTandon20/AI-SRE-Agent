@@ -20,7 +20,7 @@ export default async function Page({
   if (!demo && !validSession(session)) redirect("/login");
   const page = (await params).page;
   if (!page && hostedWorkspaces() && !member)
-    return <Landing openSignup={(await currentOffer()).open_signup} />;
+    return <Landing offer={await currentOffer()} />;
   const path = page || [member ? "overview" : demo ? "comparison" : "overview"];
   if (!path.length) redirect("/overview");
   return (

@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { LegalPage } from "@/components/legal";
 import { plans } from "@/lib/plans";
+import { currentOffer } from "@/lib/offer";
 import { hostedWorkspaces } from "@/lib/public-demo";
 
 export const metadata: Metadata = { title: "Privacy · AI SRE Agent" };
-export default function Privacy() {
+export default async function Privacy() {
   if (!hostedWorkspaces()) notFound();
+  const { paid_plans } = await currentOffer();
   return (
     <LegalPage title="Privacy" updated="22 December 2026">
       <h2>What is stored</h2>
@@ -17,10 +19,12 @@ export default function Privacy() {
           reports made from them.
         </li>
         <li>Your Groq key, if you add one, in encrypted form.</li>
-        <li>
-          For a paid plan: the Razorpay subscription number, its state and the
-          date it is paid until. Card and UPI details go only to Razorpay.
-        </li>
+        {paid_plans && (
+          <li>
+            For a paid plan: the Razorpay subscription number, its state and the
+            date it is paid until. Card and UPI details go only to Razorpay.
+          </li>
+        )}
       </ul>
       <h2>Who else processes it</h2>
       <ul>
@@ -30,17 +34,18 @@ export default function Privacy() {
           Groq receives alert text and evidence, but only if you add your own
           key.
         </li>
-        <li>Razorpay handles payments, if you buy a plan.</li>
+        {paid_plans && <li>Razorpay handles payments, if you buy a plan.</li>}
       </ul>
       <h2>How long it is kept</h2>
       <p>
         Incidents are removed when new alerts arrive after your plan&apos;s
-        retention period: {plans.free.limits.retention_days} days on Free,{" "}
-        {plans.pro.limits.retention_days} on Pro and{" "}
-        {plans.team.limits.retention_days} on Team. Deleting your workspace
-        removes your account, alerts, reports and keys from the live database at
-        once. The database host&apos;s recovery history keeps older copies for a
-        limited time.
+        retention period:{" "}
+        {paid_plans
+          ? `${plans.free.limits.retention_days} days on Free, ${plans.pro.limits.retention_days} on Pro and ${plans.team.limits.retention_days} on Team`
+          : `${plans.free.limits.retention_days} days, or 30 days for a workspace made from an invite`}
+        . Deleting your workspace removes your account, alerts, reports and keys
+        from the live database at once. The database host&apos;s recovery
+        history keeps older copies for a limited time.
       </p>
       <h2>Cookies</h2>
       <p>

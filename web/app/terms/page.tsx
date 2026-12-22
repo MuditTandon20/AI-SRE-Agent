@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LegalPage } from "@/components/legal";
+import { currentOffer } from "@/lib/offer";
 import { hostedWorkspaces } from "@/lib/public-demo";
 
 export const metadata: Metadata = { title: "Terms · AI SRE Agent" };
-export default function Terms() {
+export default async function Terms() {
   if (!hostedWorkspaces()) notFound();
+  const { paid_plans } = await currentOffer();
   return (
     <LegalPage title="Terms of use" updated="22 December 2026">
       <h2>The service</h2>
@@ -28,15 +30,18 @@ export default function Terms() {
       </p>
       <h2>Fair use</h2>
       <p>
-        Each plan has limits, shown on the <Link href="/pricing">pricing</Link>{" "}
-        page. Do not try to get around them, reach another workspace, or disrupt
-        the service.
+        Each workspace has limits, shown on its account page. Do not try to get
+        around them, reach another workspace, or disrupt the service.
       </p>
       <h2>Payment</h2>
-      <p>
-        Paid plans are billed monthly in advance through Razorpay until you
-        cancel. See <Link href="/refunds">cancellation and refunds</Link>.
-      </p>
+      {paid_plans ? (
+        <p>
+          Paid plans are billed monthly in advance through Razorpay until you
+          cancel. See <Link href="/refunds">cancellation and refunds</Link>.
+        </p>
+      ) : (
+        <p>The service is free. Nothing is on sale and no payment is taken.</p>
+      )}
       <h2>Availability</h2>
       <p>
         The service is provided as it is, without a promise of uptime. Do not
