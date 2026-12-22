@@ -21,6 +21,7 @@ import { Benchmarks, Dependencies } from "./analysis";
 import { AnalystComparison } from "./comparison";
 import { useDemoMode, useMember } from "./demo-mode";
 import { Setup } from "./setup";
+import { Account } from "./account";
 
 const demoPages = [
   "comparison",
@@ -35,6 +36,7 @@ const memberPages = [
   "investigations",
   "setup",
   "runbooks",
+  "account",
 ];
 export function ConsolePage({ path }: { path: string[] }) {
   const demo = useDemoMode();
@@ -48,6 +50,7 @@ export function ConsolePage({ path }: { path: string[] }) {
       />
     );
   if (path[0] === "setup" && member) return <Setup />;
+  if (path[0] === "account" && member) return <Account />;
   if (demo && !member && !demoPages.includes(path[0]))
     return (
       <Head

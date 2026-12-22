@@ -37,6 +37,7 @@ export function allowed(method: string, path: string) {
   return (rules[method] || []).some((rule) => rule.test(path));
 }
 // Mirrors MEMBER_ROUTES in ai_sre_agent/workspaces.py; the API enforces its own copy.
+// Password change and deletion also touch the session cookie, so app/api/account does those.
 const memberRules: Record<string, RegExp[]> = {
   GET: [
     /^workspace$/,
@@ -45,6 +46,7 @@ const memberRules: Record<string, RegExp[]> = {
   ],
   POST: [
     /^workspace\/(ingest-key|test-alert|drain)$/,
+    /^workspace\/billing\/(checkout|cancel)$/,
     /^workspace\/incidents\/[1-9]\d{0,17}\/investigate$/,
     new RegExp(`^investigations/${uuid}/cancel$`),
   ],

@@ -2,6 +2,7 @@ import os
 from contextlib import contextmanager
 from uuid import uuid4
 
+import orjson
 import psycopg
 import pytest
 from psycopg import sql
@@ -85,3 +86,15 @@ def database_pool(isolated_database):
         yield pool, conn
     finally:
         pool.close()
+
+
+@pytest.fixture(autouse=True)
+def orjson_is_never_called(monkeypatch):
+    """orjson has known memory-safety bugs and no fixed release. LangGraph's packages install
+    it, but nothing this application runs may use it (see SECURITY.md)."""
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("orjson was called")
+
+    monkeypatch.setattr(orjson, "dumps", refuse)
+    monkeypatch.setattr(orjson, "loads", refuse)

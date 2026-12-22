@@ -1,0 +1,41 @@
+{
+  "currency": "INR",
+  "plans": {
+    "free": {
+      "name": "Free",
+      "price": 0,
+      "limits": {
+        "runs_per_month": 30,
+        "runs_per_day": 10,
+        "alerts_per_hour": 20,
+        "incidents": 100,
+        "retention_days": 14,
+        "model_requests_per_day": 90
+      }
+    },
+    "pro": {
+      "name": "Pro",
+      "price": 799,
+      "limits": {
+        "runs_per_month": 300,
+        "runs_per_day": 60,
+        "alerts_per_hour": 120,
+        "incidents": 1000,
+        "retention_days": 60,
+        "model_requests_per_day": 400
+      }
+    },
+    "team": {
+      "name": "Team",
+      "price": 2499,
+      "limits": {
+        "runs_per_month": 1500,
+        "runs_per_day": 300,
+        "alerts_per_hour": 600,
+        "incidents": 5000,
+        "retention_days": 90,
+        "model_requests_per_day": 2000
+      }
+    }
+  }
+}

@@ -42,6 +42,65 @@ def test_oversize_response_rejected_before_parsing():
         BoundedHTTP(limit=1024, transport=transport).json("GET", "http://configured.internal")
 
 
+# Assembled here so that secret scanners do not report this file.
+A = "aB3dE5gH7jK9mN1pQ3sT5vW7yZ"
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "gsk_" + A + A,
+        "sre_" + A + "_-" + A,
+        "ghp_" + A + "0123456789",
+        "github_pat_" + A + "_" + A,
+        "glpat-" + A,
+        "xoxb-" + "123456789012-" + A,
+        "sk-ant-api03-" + A,
+        "sk_live_" + A,
+        "rzp_live_" + A,
+        "AKIA" + "ABCDEFGHIJKLMNOP",
+        "AIza" + "SyA" + A + "12345678",
+        "npg_" + A,
+        "eyJhbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxMjMifQ." + A,
+    ],
+)
+def test_keys_are_masked_by_shape_anywhere_in_a_line(secret):
+    for line in (f"14:02 ERROR call failed with {secret} after 3s", f'{{"k":"{secret}"}}'):
+        masked = redact(line)
+        assert secret not in masked and A not in masked and "[REDACTED]" in masked
+
+
+@pytest.mark.parametrize(
+    ("line", "secret"),
+    [
+        ("dsn postgresql://app:hunter2@db:5432/x", "hunter2"),
+        ("url redis://:hunter2@cache:6379/0", "hunter2"),
+        ("Authorization: Basic dXNlcjpodW50ZXIy", "dXNlcjpodW50ZXIy"),
+        ("aws_secret_access_key=hunter2hunter2", "hunter2"),
+        ("DB_PASSWD: hunter2", "hunter2"),
+        ("-----BEGIN RSA PRIVATE KEY-----\nhunter2\n-----END RSA PRIVATE KEY-----", "hunter2"),
+        ("cut off: -----BEGIN PRIVATE KEY-----\nhunter2", "hunter2"),
+    ],
+)
+def test_credentials_are_masked_by_context(line, secret):
+    assert secret not in redact(line)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "rate limiter: token bucket full, dropped 12 requests",
+        "GET https://api.example.com/v1/orders?id=7 503 in 30004ms",
+        "basic auth disabled for user@example.com",
+        "secret rotation finished; password policy unchanged",
+        "pod checkout-7d9f8b6c5-x2x9k restarted",
+        "scheduled task_live_view refreshed at 14:02:11",
+    ],
+)
+def test_ordinary_log_lines_are_left_alone(line):
+    assert redact(line) == line
+
+
 def test_redaction_and_untrusted_runbook_not_treated_as_current_evidence():
     value = redact(
         {"password": "private", "message": "token=private Bearer abcdef sk-secret-value123"}

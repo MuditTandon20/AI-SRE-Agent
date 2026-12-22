@@ -3,7 +3,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
-export function LoginForm({ hosted = false }: { hosted?: boolean }) {
+export function LoginForm({
+  hosted = false,
+  openSignup = false,
+}: {
+  hosted?: boolean;
+  openSignup?: boolean;
+}) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -77,8 +83,14 @@ export function LoginForm({ hosted = false }: { hosted?: boolean }) {
         <p className="tiny muted">
           {hosted ? (
             <>
-              No account? Accounts are by invite only.{" "}
-              <Link href="/">Browse the public demo</Link>.
+              No account?{" "}
+              {openSignup ? (
+                <Link href="/signup">Start free</Link>
+              ) : (
+                "Accounts are by invite only"
+              )}
+              , or <Link href="/comparison">browse the public demo</Link>.
+              Forgot your password? Ask whoever runs this site to reset it.
             </>
           ) : (
             "Use the console password set by your operator."

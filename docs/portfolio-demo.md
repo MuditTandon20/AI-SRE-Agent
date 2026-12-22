@@ -24,7 +24,21 @@ The recording has about 3 minutes 6 seconds of deliberate reading time plus UI n
 
 The recording has visual captions, not generated speech. You can speak the Hinglish script below over it during a live presentation.
 
-The reviewed recording is also committed as [`docs/demo/portfolio-demo.webm`](demo/portfolio-demo.webm), with a [console screenshot](assets/console-demo.png) and [sanitized verification summary](verification/local-verification.json). Generated private logs and other artifacts remain ignored.
+This longer recording is not committed. The repository holds the [90-second product tour](demo/product-tour.webm) instead; see below. Generated private logs and other artifacts remain ignored.
+
+## The 90-second product tour
+
+The [tour](demo/product-tour.webm) and the [README screenshot](assets/console-demo.png) show the hosted product: home page, themes, sign-up, a sample alert, its report and the account page. The website, API and database are real; the analyst is the rules baseline. To record them again, with a throwaway PostgreSQL in `TEST_DATABASE_URL` and the project's Python in `PYTHON`, run this in `web`:
+
+```powershell
+npm run build
+```
+
+```powershell
+npm run record:tour
+```
+
+The results are `artifacts/product-tour.webm`, `artifacts/tour-home.png` and `artifacts/tour-report.png`. Copy them over the committed files after watching the video.
 
 ## Four-minute presentation script
 

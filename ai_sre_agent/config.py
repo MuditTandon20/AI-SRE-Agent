@@ -56,6 +56,17 @@ class Settings(BaseModel):
     hosted_workspaces: bool = False
     # Base64 of 32 random bytes; encrypts each workspace's own model key. Never stored.
     data_key: SecretStr | None = None
+    # Lets anyone create a Free workspace, up to a daily number; otherwise invites only.
+    open_signup: bool = False
+    signups_per_day: int = Field(default=25, ge=1, le=10000)
+    # Paid plans (billing.py) stay off until all five are set.
+    razorpay_key_id: str | None = Field(default=None, pattern=r"^rzp_(test|live)_[A-Za-z0-9]+$")
+    razorpay_key_secret: SecretStr | None = None
+    razorpay_webhook_secret: SecretStr | None = None
+    razorpay_plan_pro: str | None = Field(default=None, pattern=r"^plan_[A-Za-z0-9]+$")
+    razorpay_plan_team: str | None = Field(default=None, pattern=r"^plan_[A-Za-z0-9]+$")
+    # Set per workspace job from its plan, not from the environment.
+    workspace_runs_per_month: int | None = Field(default=None, ge=1)
     workspace_alerts_per_hour: int = Field(default=30, ge=1, le=10000)
     workspace_runs_per_day: int = Field(default=20, ge=1, le=10000)
     workspace_max_incidents: int = Field(default=500, ge=1, le=100000)
@@ -130,6 +141,17 @@ class Settings(BaseModel):
             from ai_sre_agent.secrets_box import check_key
 
             check_key(self.data_key)
+        billing = [
+            self.razorpay_key_id,
+            self.razorpay_key_secret,
+            self.razorpay_webhook_secret,
+            self.razorpay_plan_pro,
+            self.razorpay_plan_team,
+        ]
+        if any(billing) and not all(billing):
+            raise ValueError("Paid plans need all five RAZORPAY_* settings, or none")
+        if (self.open_signup or any(billing)) and not self.hosted_workspaces:
+            raise ValueError("OPEN_SIGNUP and RAZORPAY_* require HOSTED_WORKSPACES=true")
         if not self.public_demo:
             return self
         if self.execution_mode != "fixture":

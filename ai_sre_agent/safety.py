@@ -37,6 +37,27 @@ def _usage_metadata(key, value):
     )
 
 
+PRIVATE_KEY = re.compile(
+    r"-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----.*?(?:-----END [A-Z ]{0,30}PRIVATE KEY-----|\Z)", re.S
+)
+# Credentials recognisable by shape alone, wherever they appear in a log line.
+KNOWN_KEYS = re.compile(
+    r"\b(?:"
+    r"sk-[A-Za-z0-9_-]{8,}"  # OpenAI, Anthropic
+    r"|gsk_[A-Za-z0-9]{20,}"  # Groq
+    r"|sre_[A-Za-z0-9_-]{30,}"  # this product's ingest keys
+    r"|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
+    r"|glpat-[A-Za-z0-9_-]{16,}"
+    r"|xox[abeoprs]-[A-Za-z0-9-]{10,}"  # Slack
+    r"|(?:sk|rk|pk|rzp)_(?:live|test)_[A-Za-z0-9]{10,}"  # Stripe, Razorpay
+    r"|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r"|AIza[A-Za-z0-9_-]{30,}"  # Google
+    r"|npg_[A-Za-z0-9]{8,}"  # Neon
+    r"|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*"  # JWT
+    r")"
+)
+
+
 def redact(value):
     if isinstance(value, dict):
         return {
@@ -50,15 +71,17 @@ def redact(value):
         return [redact(x) for x in value]
     if not isinstance(value, str):
         return value
-    value = re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]", value)
-    value = re.sub(r"\bsk-[A-Za-z0-9_-]{8,}", "[REDACTED]", value)
-    value = re.sub(r"\bAKIA[A-Z0-9]{16}\b", "[REDACTED]", value)
+    value = PRIVATE_KEY.sub("[REDACTED]", value)
+    value = re.sub(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}", r"\1 [REDACTED]", value)
+    value = KNOWN_KEYS.sub("[REDACTED]", value)
     value = re.sub(
-        r"(?i)(password|secret|token|api[_-]?key)([\"']?\s*[:=]\s*[\"']?)[^\s,;\"']+",
+        r"(?i)((?:password|passwd|secret|token|api[_-]?key|access[_-]?key)(?:[_-]?key)?)"
+        r"([\"']?\s*[:=]\s*[\"']?)[^\s,;\"']+",
         r"\1\2[REDACTED]",
         value,
     )
-    value = re.sub(r"(https?://)[^/@\s]+:[^/@\s]+@", r"\1[REDACTED]@", value)
+    # Connection strings of any kind, including redis://:password@host.
+    value = re.sub(r"\b([a-z][a-z0-9+.-]{1,20}://)[^/@\s:]*:[^/@\s]+@", r"\1[REDACTED]@", value)
     return value
 
 

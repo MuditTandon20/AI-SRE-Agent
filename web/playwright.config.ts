@@ -1,4 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
+
+// Tests the production build: run "npm run build" first.
 export default defineConfig({
   testDir: "./tests/flows",
   fullyParallel: false,
@@ -10,7 +12,7 @@ export default defineConfig({
     channel: process.platform === "win32" ? "msedge" : undefined,
   },
   webServer: {
-    command: "npm run dev -- --port 3035",
+    command: "npm run start -- --port 3035",
     url: "http://127.0.0.1:3035/login",
     reuseExistingServer: process.env.PLAYWRIGHT_REUSE_SERVER === "1",
     timeout: 120000,

@@ -59,14 +59,22 @@ export function sameOrigin(request: Request) {
     request.headers.get("sec-fetch-site") !== "cross-site"
   );
 }
-export type Member = { workspace: number; username: string };
-// Workspace members' sessions carry "m:<workspace>:<username>" as their subject.
+export type Member = { workspace: number; username: string; version: number };
+// Members' sessions carry "m:<workspace>:<username>:<session version>" as their subject. The
+// API refuses an older version, so changing a password signs every other browser out.
 export function memberSubject(member: Member) {
-  return `m:${member.workspace}:${member.username}`;
+  return `m:${member.workspace}:${member.username}:${member.version}`;
 }
 export function sessionMember(value?: string): Member | null {
-  const match = /^m:([1-9]\d{0,17}):([a-z0-9][a-z0-9_.-]{2,31})$/.exec(
-    sessionSubject(value) || "",
-  );
-  return match ? { workspace: Number(match[1]), username: match[2] } : null;
+  const match =
+    /^m:([1-9]\d{0,17}):([a-z0-9][a-z0-9_.-]{2,31})(?::([1-9]\d{0,8}))?$/.exec(
+      sessionSubject(value) || "",
+    );
+  return match
+    ? {
+        workspace: Number(match[1]),
+        username: match[2],
+        version: Number(match[3] || 1),
+      }
+    : null;
 }

@@ -93,6 +93,8 @@ def check_schema(conn: psycopg.Connection) -> None:
         "provider_rate_windows",
         "benchmark_summaries",
         "llm_spend",
+        "subscriptions",
+        "workspace_usage",
     ):
         if conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is None:
             raise SchemaError(f"Required table missing: {table}")

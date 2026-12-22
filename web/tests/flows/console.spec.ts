@@ -220,7 +220,9 @@ test("AI setup offers local inference and blocks failed activation", async ({
   await page.goto("/settings/ai");
   await page.getByRole("radio", { name: /Ollama \(local/ }).check();
   await expect(page.getByLabel("Model identifier")).toHaveValue("qwen2.5:0.5b");
-  await expect(page.getByRole("button", { name: "Run diagnostics" })).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Run diagnostics" }),
+  ).toBeEnabled();
   await expect(page.getByRole("radio", { name: /vLLM/ })).toBeVisible();
   await page.getByRole("radio", { name: /OpenAI adapter/ }).check();
   await expect(

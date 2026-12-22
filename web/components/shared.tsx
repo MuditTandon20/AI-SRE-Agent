@@ -23,7 +23,8 @@ export function Badge({ children }: { children: React.ReactNode }) {
       : /healthy|completed|delivered|passed|accepted|resolved/.test(value)
         ? "green"
         : "blue";
-  return <span className={`badge ${tone}`}>{children}</span>;
+  const live = value === "running" ? "live" : "";
+  return <span className={`badge ${tone} ${live}`}>{children}</span>;
 }
 export function State({
   error,
@@ -89,6 +90,8 @@ export function Head({
     </div>
   );
 }
+// Table links are not prefetched: a page of rows would cost a request each, and visitors to
+// the public demo have a request limit.
 export function IncidentTable({ items }: { items: Incident[] }) {
   return (
     <div className="tablewrap">
@@ -107,7 +110,11 @@ export function IncidentTable({ items }: { items: Incident[] }) {
           {items.map((i) => (
             <tr key={i.id}>
               <td>
-                <Link className="strong" href={`/incidents/${i.id}`}>
+                <Link
+                  className="strong"
+                  prefetch={false}
+                  href={`/incidents/${i.id}`}
+                >
                   {i.title}
                 </Link>
                 <small>INC-{i.id}</small>
@@ -125,7 +132,10 @@ export function IncidentTable({ items }: { items: Incident[] }) {
               </td>
               <td>
                 {i.latest_run_id ? (
-                  <Link href={`/investigations/${i.latest_run_id}`}>
+                  <Link
+                    prefetch={false}
+                    href={`/investigations/${i.latest_run_id}`}
+                  >
                     <Badge>{i.latest_run_status}</Badge>
                   </Link>
                 ) : (
@@ -157,7 +167,11 @@ export function Runs({ items }: { items: Run[] }) {
           {items.map((r) => (
             <tr key={r.id}>
               <td>
-                <Link className="mono" href={`/investigations/${r.id}`}>
+                <Link
+                  className="mono"
+                  prefetch={false}
+                  href={`/investigations/${r.id}`}
+                >
                   {r.id.slice(0, 8)} →
                 </Link>
                 {r.incident_id && <small>INC-{r.incident_id}</small>}

@@ -74,7 +74,7 @@ Audit views show server events without claiming verified integrity or immutabili
 
 ## Verification and limits
 
-Run `npm test`, `npm run typecheck`, `npm run lint`, `npm run build` and `npm run test:e2e` inside `web`. Browser tests use a real Next.js server and controlled API fixtures; they do not prove a database-backed journey. On Windows, the browser suite uses installed Microsoft Edge. On Linux CI, install Chromium with `npx playwright install --with-deps chromium`.
+Run `npm test`, `npm run typecheck`, `npm run lint`, `npm run build` and `npm run test:e2e` inside `web`. Build before the browser tests, which run the production build. They use a real Next.js server and controlled API fixtures; they do not prove a database-backed journey. On Windows, the browser suite uses installed Microsoft Edge. On Linux CI, install Chromium with `npx playwright install --with-deps chromium`.
 
 Backend integration tests use disposable PostgreSQL schemas through `TEST_DATABASE_URL`. CI includes the new console API tests, frontend checks and browser flows. A hosted CI run is not implied by editing the workflow.
 

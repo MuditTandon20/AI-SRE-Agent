@@ -1,4 +1,4 @@
-"""Private workspaces for invited developers, next to the read-only public demo.
+"""Private workspaces for developers, next to the read-only public demo.
 
 A developer's monitoring sends alerts, with recent logs and metric values attached, to
 /v1/alerts or /v1/incidents using the workspace's ingest key. The agent investigates them
@@ -21,6 +21,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Path, Request
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field, SecretStr
 
+from ai_sre_agent.billing import OFFER_PATH, WEBHOOK_PATH, enabled, plan_view, stop_renewal
 from ai_sre_agent.database import Scope, current_workspace, workspace_scope
 from ai_sre_agent.domain import AlertWebhook, StrictModel
 from ai_sre_agent.incidents import SCOPE_PATTERN
@@ -45,7 +46,7 @@ GROQ_MODEL = "openai/gpt-oss-20b"
 GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
 GROQ_KEY = re.compile(r"gsk_[A-Za-z0-9]{20,100}")
 INGEST_PATHS = {"/v1/alerts", "/v1/incidents"}
-AUTH_PATHS = {"/auth/login", "/auth/invite"}
+AUTH_PATHS = {"/auth/login", "/auth/invite", "/auth/signup"}
 # Vercel stops a function after 300 seconds; leave room for the reply and cleanup.
 DRAIN_SECONDS = 270
 
@@ -64,7 +65,8 @@ MEMBER_ROUTES = {
     "POST": re.compile(
         "|".join(
             [
-                r"/workspace/(?:ingest-key|test-alert|drain)",
+                r"/workspace/(?:ingest-key|test-alert|drain|password|delete)",
+                r"/workspace/billing/(?:checkout|cancel)",
                 rf"/workspace/incidents/{ID}/investigate",
                 rf"/investigations/{UUID}/cancel",
             ]
@@ -88,7 +90,8 @@ def access(request: Request):
     """Decide who the request acts for. Returns (kind, scope); raises HTTPException.
 
     kinds: "ingest" (workspace ingest key), "member" (signed-in developer, through the
-    console), "auth" (sign-in and sign-up, through the console) and "public" (demo).
+    console), "auth" (sign-in and sign-up, through the console), "public" (demo) and "provider"
+    (the payment webhook, whose signature its route checks).
     """
     from ai_sre_agent.safety import authorize
 
@@ -112,10 +115,11 @@ def access(request: Request):
         if not re.fullmatch(ID, header) or int(header) == DEMO_WORKSPACE:
             raise HTTPException(403, "Not a member workspace")
         with pool.connection() as conn:
-            row = conn.execute("SELECT member_active(%s,%s)", (int(header), member))
-            active = row.fetchone()[0]
-        if not active:
-            raise HTTPException(401, "Account no longer available")
+            row = conn.execute("SELECT member_session(%s,%s)", (int(header), member))
+            version = row.fetchone()[0]
+        # A console that predates session versions sends none; those sessions are version 1.
+        if version is None or str(version) != request.headers.get("x-member-session", "1"):
+            raise HTTPException(401, "Session ended")
         if not member_may(method, path):
             raise HTTPException(403, "Not available to workspace members")
         request.state.member = member
@@ -123,7 +127,9 @@ def access(request: Request):
     if path in AUTH_PATHS and method == "POST":
         authorize(request)
         return "auth", None
-    if not readable(method, path):
+    if path == WEBHOOK_PATH and method == "POST":
+        return "provider", None
+    if not readable(method, path) and (method, path) != ("GET", OFFER_PATH):
         raise HTTPException(403, "Read-only public demo")
     if path != "/health":
         authorize(request)
@@ -144,6 +150,7 @@ def workspace_settings(pool, settings):
         row = conn.execute(
             "SELECT groq_key_cipher,groq_model FROM workspaces WHERE id=%s", (workspace,)
         ).fetchone()
+        limits = plan_view(conn, settings, workspace)["limits"]
     key = None
     if row and row[0]:
         try:
@@ -156,6 +163,12 @@ def workspace_settings(pool, settings):
         "decision_provider": "disabled",
         "openai_api_key": None,
         "inference_api_key": None,
+        "llm_daily_call_cap": limits["model_requests_per_day"],
+        "workspace_runs_per_month": limits["runs_per_month"],
+        "workspace_runs_per_day": limits["runs_per_day"],
+        "workspace_alerts_per_hour": limits["alerts_per_hour"],
+        "workspace_max_incidents": limits["incidents"],
+        "workspace_retention_days": limits["retention_days"],
     }
     if key:
         update |= {
@@ -188,7 +201,8 @@ def drain(pool, settings, workspace_id, *, seconds=DRAIN_SECONDS, clock=time.mon
 
 
 def check_limits(pool, settings, alerts=1):
-    """Fair use on a shared free database. Old incidents are removed first."""
+    """The plan's alert and storage limits, from workspace_settings(). Old incidents are
+    removed first. Investigation limits are enforced when a run is queued (store.py)."""
     with pool.connection() as conn:
         conn.execute(
             "DELETE FROM incidents WHERE detected_at < now() - make_interval(days => %s)",
@@ -198,13 +212,8 @@ def check_limits(pool, settings, alerts=1):
             "SELECT count(*) FILTER (WHERE detected_at > now() - interval '1 hour'),count(*) "
             "FROM incidents"
         ).fetchone()
-        runs = conn.execute(
-            "SELECT count(*) FROM investigations WHERE created_at > now() - interval '1 day'"
-        ).fetchone()[0]
     if recent + alerts > settings.workspace_alerts_per_hour:
         raise HTTPException(429, f"Limit: {settings.workspace_alerts_per_hour} alerts an hour")
-    if runs + alerts > settings.workspace_runs_per_day:
-        raise HTTPException(429, f"Limit: {settings.workspace_runs_per_day} investigations a day")
     if stored + alerts > settings.workspace_max_incidents:
         raise HTTPException(429, f"Limit: {settings.workspace_max_incidents} stored incidents")
 
@@ -252,10 +261,10 @@ def ingest_workspace(request: Request) -> int:
 def receive_alerts(payload: WorkspaceAlerts, request: Request, tasks: BackgroundTasks):
     workspace = ingest_workspace(request)
     pool, settings = request.app.state.pool, request.app.state.settings
+    scoped = workspace_settings(pool, settings)
     firing = sum(alert.status == "firing" for alert in payload.alerts)
     if firing:
-        check_limits(pool, settings, firing)
-    scoped = workspace_settings(pool, settings)
+        check_limits(pool, scoped, firing)
     try:
         events = Store(pool).ingest_alerts(
             payload.alerts,
@@ -296,8 +305,9 @@ def open_incident(pool, scoped, body: SimpleIncident, source):
 def receive_incident(body: SimpleIncident, request: Request, tasks: BackgroundTasks):
     workspace = ingest_workspace(request)
     pool, settings = request.app.state.pool, request.app.state.settings
-    check_limits(pool, settings)
-    result = open_incident(pool, workspace_settings(pool, settings), body, "api")
+    scoped = workspace_settings(pool, settings)
+    check_limits(pool, scoped)
+    result = open_incident(pool, scoped, body, "api")
     tasks.add_task(drain, pool, settings, workspace)
     return result
 
@@ -324,9 +334,13 @@ def workspace_view(request: Request):
             "WHERE detected_at > now() - interval '1 hour') AS alerts_last_hour,"
             "(SELECT count(*) FROM investigations "
             "WHERE created_at > now() - interval '1 day') AS runs_last_day,"
+            "coalesce((SELECT runs FROM workspace_usage "
+            "WHERE month=date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0) "
+            "AS runs_this_month,"
             "(SELECT count(*) FROM incidents) AS incidents"
         ).fetchone()
         model = spend_view(cur.connection, settings)
+        plan = plan_view(conn, settings, workspace)
     host = request.headers.get("host", "localhost")
     local = host.split(":")[0] in {"localhost", "127.0.0.1"}
     base = ("http://" if local else "https://") + host
@@ -335,12 +349,15 @@ def workspace_view(request: Request):
         "member": request.state.member,
         "endpoints": {"alerts": base + "/v1/alerts", "incidents": base + "/v1/incidents"},
         "usage": {**usage, "model_requests_today": model["today_calls"]},
+        "plan": plan["plan"],
+        "subscription": plan["subscription"],
+        "billing": {
+            "available": enabled(settings),
+            "test_mode": bool(settings.razorpay_key_id)
+            and settings.razorpay_key_id.startswith("rzp_test_"),
+        },
         "limits": {
-            "alerts_per_hour": settings.workspace_alerts_per_hour,
-            "runs_per_day": settings.workspace_runs_per_day,
-            "incidents": settings.workspace_max_incidents,
-            "model_requests_per_day": settings.llm_daily_call_cap,
-            "retention_days": settings.workspace_retention_days,
+            **plan["limits"],
             "request_bytes": 262144,
             "evidence_item_chars": 65536,
         },
@@ -440,8 +457,9 @@ def test_alert(request: Request, tasks: BackgroundTasks):
     """A ready-made incident, so a new member sees a full investigation without any setup."""
     workspace = member_workspace(request)
     pool, settings = request.app.state.pool, request.app.state.settings
-    check_limits(pool, settings)
-    result = open_incident(pool, workspace_settings(pool, settings), SAMPLE, "setup page")
+    scoped = workspace_settings(pool, settings)
+    check_limits(pool, scoped)
+    result = open_incident(pool, scoped, SAMPLE, "setup page")
     tasks.add_task(drain, pool, settings, workspace)
     return result
 
@@ -452,15 +470,10 @@ def investigate_again(
 ):
     workspace = member_workspace(request)
     pool, settings = request.app.state.pool, request.app.state.settings
-    check_limits(pool, settings, alerts=0)
-    with pool.connection() as conn:
-        runs = conn.execute(
-            "SELECT count(*) FROM investigations WHERE created_at > now() - interval '1 day'"
-        ).fetchone()[0]
-    if runs >= settings.workspace_runs_per_day:
-        raise HTTPException(429, f"Limit: {settings.workspace_runs_per_day} investigations a day")
+    scoped = workspace_settings(pool, settings)
+    check_limits(pool, scoped, alerts=0)
     try:
-        row = Store(pool).enqueue(incident_id, workspace_settings(pool, settings))
+        row = Store(pool).enqueue(incident_id, scoped)
     except KeyError:
         raise HTTPException(404, "Incident not found") from None
     except QueueFull as exc:
@@ -490,41 +503,63 @@ class Login(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+WRONG_LOGIN = "Wrong username or password, or too many attempts. After ten, wait 15 minutes."
+
+
 def signed_in(pool, workspace, username):
     with workspace_scope(workspace):
         with pool.connection() as conn:
             name = conn.execute("SELECT name FROM workspaces WHERE id=%s", (workspace,)).fetchone()
-    return {"workspace_id": workspace, "workspace_name": name[0], "username": username}
+            version = conn.execute(
+                "SELECT member_session(%s,%s)", (workspace, username)
+            ).fetchone()[0]
+    return {
+        "workspace_id": workspace,
+        "workspace_name": name[0],
+        "username": username,
+        "session_version": version,
+    }
+
+
+def check_password(pool, username, password, refusal=401):
+    """The member's workspace id. Every refusal looks the same, so replies reveal neither
+    which usernames exist nor whether a guess made during a lock was right."""
+    with pool.connection() as conn:
+        row = conn.execute(
+            "SELECT workspace_id,password_hash,locked FROM member_credentials(%s)", (username,)
+        ).fetchone()
+    valid = verify_password(password, row[1] if row else None)
+    if row and not row[2]:
+        with pool.connection() as conn:
+            conn.execute("SELECT record_login(%s,%s)", (username, valid))
+    if not valid or row[2]:
+        raise HTTPException(refusal, WRONG_LOGIN)
+    return row[0]
 
 
 @router.post("/auth/login")
 def login(body: Login, request: Request):
     pool = request.app.state.pool
     username = body.username.strip().lower()
-    with pool.connection() as conn:
-        row = conn.execute(
-            "SELECT workspace_id,password_hash,locked FROM member_credentials(%s)", (username,)
-        ).fetchone()
-    valid = verify_password(body.password, row[1] if row else None)
-    if row and row[2]:
-        raise HTTPException(429, "Too many failed sign-ins; try again in 15 minutes")
-    if row:
-        with pool.connection() as conn:
-            conn.execute("SELECT record_login(%s,%s)", (username, valid))
-    if not valid:
-        raise HTTPException(401, "Wrong username or password")
-    return signed_in(pool, row[0], username)
+    return signed_in(pool, check_password(pool, username, body.password), username)
 
 
-class Signup(BaseModel):
-    token: str = Field(min_length=20, max_length=100)
+class Account(BaseModel):
     username: str = Field(pattern=r"^[a-z0-9][a-z0-9_.-]{2,31}$")
     password: str = Field(min_length=10, max_length=200)
     workspace_name: str = Field(min_length=1, max_length=60)
 
+    @property
+    def shown_name(self):
+        return self.workspace_name.strip() or "My workspace"
+
+
+class InvitedAccount(Account):
+    token: str = Field(min_length=20, max_length=100)
+
 
 @router.post("/auth/invite", status_code=201)
-def accept_invite(body: Signup, request: Request):
+def accept_invite(body: InvitedAccount, request: Request):
     pool = request.app.state.pool
     try:
         with pool.connection() as conn:
@@ -534,7 +569,7 @@ def accept_invite(body: Signup, request: Request):
                     token_hash(body.token),
                     body.username,
                     hash_password(body.password),
-                    body.workspace_name.strip() or "My workspace",
+                    body.shown_name,
                 ),
             ).fetchone()[0]
     except psycopg.errors.UniqueViolation:
@@ -542,3 +577,65 @@ def accept_invite(body: Signup, request: Request):
     if workspace is None:
         raise HTTPException(410, "This invite link was used already or has expired")
     return signed_in(pool, workspace, body.username)
+
+
+@router.post("/auth/signup", status_code=201)
+def sign_up(body: Account, request: Request):
+    """A Free workspace for anyone, when OPEN_SIGNUP is on."""
+    pool, settings = request.app.state.pool, request.app.state.settings
+    if not settings.open_signup:
+        raise HTTPException(403, "Accounts are by invite only")
+    try:
+        with pool.connection() as conn:
+            workspace = conn.execute(
+                "SELECT open_signup(%s,%s,%s,%s)",
+                (
+                    body.username,
+                    hash_password(body.password),
+                    body.shown_name,
+                    settings.signups_per_day,
+                ),
+            ).fetchone()[0]
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(409, "That username is taken") from None
+    if workspace is None:
+        raise HTTPException(429, "Today's sign-ups are full; try again tomorrow")
+    return signed_in(pool, workspace, body.username)
+
+
+class PasswordChange(BaseModel):
+    current: str = Field(min_length=1, max_length=200)
+    new: str = Field(min_length=10, max_length=200)
+
+
+@router.post("/workspace/password")
+def change_password(body: PasswordChange, request: Request):
+    """Ends every other session of this member; the reply carries the new session version."""
+    workspace = member_workspace(request)
+    pool, member = request.app.state.pool, request.state.member
+    check_password(pool, member, body.current, refusal=422)
+    with pool.connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT change_password(%s,%s,%s)", (workspace, member, hash_password(body.new))
+        )
+        Store.event(cur, None, "workspace.password", {"actor": member})
+    return signed_in(pool, workspace, member)
+
+
+class Confirmation(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/workspace/delete")
+def delete_workspace(body: Confirmation, request: Request):
+    """Stops any subscription, then erases the workspace, its members and all its data."""
+    workspace = member_workspace(request)
+    pool, settings = request.app.state.pool, request.app.state.settings
+    check_password(pool, request.state.member, body.password, refusal=422)
+    if enabled(settings):
+        # Raises when Razorpay cannot confirm: never erase an account that is still charged.
+        stop_renewal(pool, settings, workspace, now=True)
+    with pool.connection() as conn:
+        conn.execute("SELECT delete_workspace(%s)", (workspace,))
+    logger.info("workspace_deleted")
+    return {"deleted": True}

@@ -22,6 +22,8 @@ from prometheus_client import (
 from psycopg_pool import PoolClosed, PoolTimeout
 
 from ai_sre_agent.accounts import scope_conditions
+from ai_sre_agent.billing import OFFER_PATH, WEBHOOK_PATH
+from ai_sre_agent.billing import router as billing_router
 from ai_sre_agent.config import Settings
 from ai_sre_agent.console import router as console_router
 from ai_sre_agent.database import Scope, create_pool, workspace_scope
@@ -74,6 +76,7 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
     app.include_router(remediation_router)
     app.include_router(console_router)
     app.include_router(workspace_router)
+    app.include_router(billing_router)
     public_paths = {
         "/",
         "/health",
@@ -104,7 +107,12 @@ def create_app(settings: Settings | None = None, *, pool_factory=create_pool) ->
     app.openapi = openapi
 
     def workspace_path(path):
-        return path in INGEST_PATHS or path in AUTH_PATHS or path.startswith("/workspace")
+        return (
+            path in INGEST_PATHS
+            or path in AUTH_PATHS
+            or path in {OFFER_PATH, WEBHOOK_PATH}
+            or path.startswith("/workspace")
+        )
 
     @app.middleware("http")
     async def access_and_size(request: Request, call_next):

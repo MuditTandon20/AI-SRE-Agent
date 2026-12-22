@@ -148,6 +148,10 @@ Browser `/api/backend/...` call karta hai. Next server session, method/path allo
 | `lib/api-client.ts`, `lib/schemas.ts` | Fetch helpers and runtime Zod contracts |
 | `lib/auth.ts`, `lib/accounts.ts` | Signed sessions and account/password handling |
 | `lib/proxy-policy.ts` | Explicit browser method/path allowlist |
+| `proxy.ts` | Har page ka naya script nonce (CSP) aur demo rate limit |
+| `app/themes.css`, `lib/themes.ts`, `components/theme-picker.tsx` | Colour themes aur unka cookie |
+| `components/landing.tsx`, `components/plan-cards.tsx`, `components/legal.tsx` | Public home, pricing aur legal pages |
+| `components/account.tsx`, `app/api/account/route.ts` | Member ka plan, usage, password aur workspace delete |
 | `app/api/session/route.ts` | Login/logout and process-local throttle |
 | `app/api/backend/[...path]/route.ts` | Authenticated server-side API proxy |
 
@@ -159,6 +163,7 @@ Login throttle process-local hai; distributed protection nahi. Named installatio
 | --- | --- |
 | `incidents.py`, `database.py` | Incident repository/schemas and pool factory |
 | `safety.py`, `accounts.py`, `rate_limits.py` | Redaction, URL/auth/budget policy, named scopes, shared admission |
+| `workspaces.py`, `billing.py`, `plans.json` | Hosted workspaces, plan limits aur Razorpay subscriptions |
 | `migrate.py`, `bootstrap.py`, `launch.py` | Schema migration, private local setup, API launcher |
 | `demo.py`, `lab.py`, `cli.py` | Separate sample service, traffic/fault controls and developer client |
 | `notifications.py` | Outbox and Slack MCP / SES adapters |
@@ -180,6 +185,7 @@ Login throttle process-local hai; distributed protection nahi. Named installatio
 | --- | --- |
 | `tests/` | Unit, contract, adversarial and PostgreSQL integration tests |
 | `web/tests/flows/` | Browser flows with controlled data boundaries |
+| `web/tests/hosted/` | Hosted product: real API/database, stand-in payments |
 | `web/tests/live/` | Actual browser/API/worker/database check |
 | `web/tests/demo/` | Deliberately paced captioned recording |
 | `infra/` | Compose, observability configs, runtime grants, Kubernetes templates |

@@ -20,6 +20,7 @@ import {
   safeSource,
 } from "@/lib/schemas";
 import { useDemoMode, useMember } from "./demo-mode";
+import { Pipeline } from "./pipeline";
 import { Badge, Events, Head, State, useApi } from "./shared";
 
 const allTabs = [
@@ -42,6 +43,11 @@ export function InvestigationReport({ id }: { id: string }) {
     run.data ? `/console/audit?investigation_id=${id}&limit=100` : null,
     completed ? 0 : 3000,
   );
+  // Polling stops with the run, so fetch the events recorded since the last poll.
+  const refreshEvents = events.mutate;
+  useEffect(() => {
+    if (completed) void refreshEvents();
+  }, [completed, refreshEvents]);
   const [tab, setTab] = useState("Overview");
   const [selected, setSelected] = useState<Evidence | null>(null);
   const [actionError, setActionError] = useState("");
@@ -208,6 +214,9 @@ export function InvestigationReport({ id }: { id: string }) {
           </div>
           {run.data.error && <p>Error category: {run.data.error}</p>}
         </div>
+      )}
+      {run.data && active && (
+        <Pipeline run={run.data} events={events.data?.items ?? []} />
       )}
       {active && (
         <div className="callout" role="status">
