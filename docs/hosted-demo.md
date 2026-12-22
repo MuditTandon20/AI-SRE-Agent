@@ -37,7 +37,12 @@ Invited developers can also sign in and send their own alerts to a private works
 5. **Create the website project on Vercel** from this repository with root directory `web`. Import `vercel-web.env` and add `API_BASE_URL` with the API project's `https://` address.
 6. **Fill the first results.** In GitHub Actions, run **Public demo runner** with a batch of 15.
 
-After a release that adds a migration, run `python scripts/setup_neon.py` again **before** merging to `main`, because merging deploys the new API. If the migration changes how demo runs are saved, pause the runner first with `gh variable set DEMO_ENABLED --body false`.
+For a release that adds a migration, update in this order. The runner uses the code on `main` and stops with "Schema version mismatch" if the database has a different version, so a scheduled run between steps 2 and 3 fails.
+
+1. Pause the runner: `gh variable set DEMO_ENABLED --body false`. Wait for any run in progress to finish.
+2. Update the database: `python scripts/setup_neon.py`.
+3. Merge to `main`, which deploys the new API, and wait for both Vercel deployments.
+4. Turn the runner on again: `gh variable set DEMO_ENABLED --body true`. Run **Public demo runner** once to check it.
 
 To invite a developer, run `python scripts/invite.py --note "name"` and send them the printed link. To let anyone sign up, or to charge, see [plans and payments](billing.md).
 
