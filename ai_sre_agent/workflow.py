@@ -569,20 +569,35 @@ def investigate(job, store, settings, connectors=None):
 
         return wrapped
 
+    def saved(operation):
+        """Persist the loop after every step, so a new attempt continues where this one died."""
+
+        def wrapped(state):
+            update = operation(state)
+            if "analysis" not in update:  # A finished loop has its own "agent" checkpoint.
+                store.checkpoint(job, "agent_loop", {**state, **update}, event=False)
+            return update
+
+        return wrapped
+
+    def route(state):
+        if state.get("fallback"):
+            return "collect"
+        if state.get("analysis"):
+            return "report"
+        return "act" if state.get("pending") else "decide"
+
+    initial = {}
     for name, node in [("collect", collect), ("analyze", analyze), ("report", report)]:
         builder.add_node(name, traced(name, node))
     if settings.llm_agent_loop and settings.llm_provider in {"openai", "groq"}:
-        builder.add_node("decide", traced("decide", decide))
-        builder.add_node("act", traced("act", act))
-        builder.add_edge(START, "decide")
+        initial = store.load_checkpoint(job, "agent_loop") or {}
+        builder.add_node("decide", traced("decide", saved(decide)))
+        builder.add_node("act", traced("act", saved(act)))
+        # A resumed run may start at the tool the model had already chosen, or at the fallback.
+        builder.add_conditional_edges(START, route, ["decide", "act", "collect"])
+        builder.add_conditional_edges("decide", route, ["act", "collect", "report"])
         builder.add_edge("act", "decide")
-        builder.add_conditional_edges(
-            "decide",
-            lambda state: (
-                "collect" if state.get("fallback") else "report" if state.get("analysis") else "act"
-            ),
-            ["act", "collect", "report"],
-        )
     else:
         builder.add_edge(START, "collect")
     builder.add_edge("collect", "analyze")
@@ -591,6 +606,6 @@ def investigate(job, store, settings, connectors=None):
     # Application-owned PostgreSQL checkpoints fence writes by lease, avoiding
     # a stale worker overwriting a newer attempt's graph state.
     output = builder.compile().invoke(
-        {}, config={"recursion_limit": 8 + 2 * settings.max_model_calls}
+        initial, config={"recursion_limit": 8 + 2 * settings.max_model_calls}
     )
     return Report.model_validate(output["report"])

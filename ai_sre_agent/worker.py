@@ -6,6 +6,8 @@ import os
 import signal
 import threading
 import time
+from contextlib import contextmanager
+from contextvars import copy_context
 from pathlib import Path
 
 import psycopg
@@ -14,10 +16,36 @@ from ai_sre_agent.config import Settings
 from ai_sre_agent.console import effective_settings
 from ai_sre_agent.database import create_pool
 from ai_sre_agent.migrate import check_schema
-from ai_sre_agent.store import LeaseLost, Store
+from ai_sre_agent.store import LEASE_SECONDS, LeaseLost, Store
 from ai_sre_agent.workflow import investigate
 
 logger = logging.getLogger("ai_sre_agent.worker")
+RENEW_SECONDS = LEASE_SECONDS / 3
+
+
+@contextmanager
+def renewed_lease(store, job, settings):
+    """Hold the job while this process lives; a crash frees it within LEASE_SECONDS."""
+    stopped = threading.Event()
+
+    def renew():
+        while not stopped.wait(RENEW_SECONDS):
+            try:
+                if not store.renew(job, settings):
+                    return  # Cancelled or superseded; the next fenced write reports it.
+            except psycopg.Error as exc:
+                logger.warning("lease_renewal_failed error_type=%s", type(exc).__name__)
+
+    # Threads start with an empty context; row-level security needs this job's workspace.
+    thread = threading.Thread(
+        target=copy_context().run, args=(renew,), name="lease-renewal", daemon=True
+    )
+    thread.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        thread.join()
 
 
 def run_once(store, settings, connectors=None):
@@ -36,7 +64,8 @@ def run_once(store, settings, connectors=None):
             )
         else:
             settings = effective_settings(store.pool, settings)
-        report = investigate(job, store, settings, connectors)
+        with renewed_lease(store, job, settings):
+            report = investigate(job, store, settings, connectors)
         store.finish(job, report, settings)
         logger.info("investigation_completed id=%s outcome=%s", job["id"], report.analysis.outcome)
     except LeaseLost:

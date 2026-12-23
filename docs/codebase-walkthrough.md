@@ -52,7 +52,7 @@ Eight concurrent checkout requests demo ke two-connection pool ko compete karte 
 | 4 | `ai_sre_agent/routes.py` | Webhook, enqueue, report, cancellation and history |
 | 5 | `ai_sre_agent/store.py` | Queue, transactions, fencing, budgets and checkpoints |
 | 6 | `ai_sre_agent/worker.py` | Worker loop and notification dispatch |
-| 7 | `ai_sre_agent/workflow.py` | Actual graph: collect -> analyze -> report |
+| 7 | `ai_sre_agent/workflow.py` | Actual graph: fixed line, or decide/act agent loop |
 | 8 | `ai_sre_agent/connectors.py` | Bounded HTTP and evidence adapters |
 | 9 | `ai_sre_agent/providers.py` | Signature baseline and model adapters |
 | 10 | `ai_sre_agent/domain.py` | Evidence/analysis/report schemas and invariants |
@@ -77,7 +77,7 @@ Normal FastAPI `def` handlers sync database operations thread pool mein run kart
 | `incidents` | Operational issue, service/environment and human-managed status |
 | `alert_occurrences` | Alert occurrence identity and repeat delivery deduplication |
 | `investigations` | Queue item, mode, attempts, lease, budget, provider snapshot |
-| `workflow_checkpoints` | Completed collect/analyze stage state |
+| `workflow_checkpoints` | Completed collect/analyze stages, and the agent loop after every step |
 | `evidence`, `reports` | Saved observations and final typed report |
 | `timeline_events` | Investigation and application audit activity |
 | `notification_outbox` | Delivery leases, retries, acceptance and correlation |
@@ -97,14 +97,20 @@ SQL migrations `001`–`005` introduce changes. `migrate.py` checks checksums: a
 - Partial unique index: ek incident ke liye ek active investigation.
 - Advisory locks: enqueue races, occurrence deduplication and global queue bound coordinate hote hain. Global enqueue lock high ingestion par bottleneck ban sakta hai.
 - Lease token: expired/cancelled worker checkpoint/report overwrite nahi kar sakta.
+- Lease renewal: lease 30 seconds ki hai aur zinda worker har 10 seconds par renew karta hai. Crash ke baad job jaldi claimable hoti hai, deadline khatam hone se pehle.
 - Persisted budgets: restart call allowance reset nahi karta.
-- Stage checkpoint: completed stage reuse hota hai; in-flight network request ke beech se resume nahi hota.
+- Checkpoint: completed stage, aur agent loop ka har completed step, reuse hota hai; in-flight network request ke beech se resume nahi hota.
 
 Current total deadline original `started_at` se count hoti hai. Long crash ke baad job reclaim ho sakta hai, lekin execution budget khatam ho toh successful report recovery guaranteed nahi. External provider billing exactly once nahi hai.
 
 ## 6. LangGraph ka actual use
 
-Current graph linear hai: `START -> collect -> analyze -> report -> END`. Planning document richer loop propose karta hai, lekin model-driven query planning ya second evidence round current graph mein nahi hai.
+Graph ke do shapes hain:
+
+- **Default:** `START -> collect -> analyze -> report -> END`. Yeh linear hai.
+- **Agent mode** (`LLM_AGENT_LOOP=true` with OpenAI/Groq): `decide <-> act` loop, phir `report`. Model fail ho ya budget khatam ho to `collect -> analyze -> report` fallback.
+
+Model sirf agla fixed read-only tool chunta hai; query ya target nahi likhta. Har `decide`/`act` step ke baad state save hoti hai, isliye crash ke baad naya attempt wahin se chalta hai aur sirf beech mein ruki call repeat hoti hai.
 
 **Collect:** fixture mode synthetic scenario use karta hai. Live mode Prometheus, selected logs backend aur configured trace/change/infrastructure adapters query karta hai. Runbooks/history add hote hain. Evidence redact/truncate hota hai and aggregate context budget mein select hota hai. Failures explicit limitations bante hain.
 
