@@ -18,7 +18,7 @@ Chatbot mostly prompt/response hota hai. Yahan durable accepted work, configured
 
 ### 4. Isse “agent” kyun bolte ho?
 
-System incident ke liye orchestration aur evidence collection perform karta hai. Current graph fixed collect/analyze/report pipeline hai; autonomous model-selected tools ya multi-agent investigation nahi. Broad agent label ke saath actual control flow explicitly explain karunga.
+System incident ke liye orchestration aur evidence collection perform karta hai. Default graph fixed collect/analyze/report pipeline hai. Agent mode (OpenAI/Groq) mein model har turn par agla read-only evidence tool chunta hai, fixed budgets ke andar; multi-agent investigation nahi. Broad agent label ke saath actual control flow explicitly explain karunga.
 
 ### 5. Kya already working hai?
 
@@ -114,7 +114,7 @@ Claim query eligible row lock karke `SKIP LOCKED` use karti hai. Atomic update f
 
 ### 27. Lease kya hai?
 
-Time-limited processing ownership. Worker crash par lease expire hoti hai aur another worker eligible job reclaim kar sakta hai. Fixed lease investigation window plus margin par based hai; indefinitely running worker ko unlimited ownership nahi milti.
+Time-limited processing ownership. Worker crash par lease expire hoti hai aur another worker eligible job reclaim kar sakta hai. Lease 30 seconds ki hai aur zinda worker har 10 seconds par renew karta hai, lekin investigation deadline ke 30 seconds baad tak hi; hung worker ko unlimited ownership nahi milti.
 
 ### 28. Lease token ki need kyun, timestamp enough nahi?
 
@@ -130,11 +130,11 @@ If analysis checkpoint saved tha, reuse possible hai. Agar response aaya but che
 
 ### 31. Checkpointing kis granularity par hai?
 
-Completed collect/analyze stages. Mid-stream provider response ya arbitrary Python instruction se resume nahi hota. PostgreSQL checkpoint writes same lease policy follow karte hain.
+Completed collect/analyze stages, aur agent loop mein har `decide`/`act` step. Crash ke baad evidence aur transcript wapas milte hain; sirf interrupted call repeat hoti hai aur budget mein dobara count hoti hai. Mid-stream provider response ya arbitrary Python instruction se resume nahi hota. PostgreSQL checkpoint writes same lease policy follow karte hain.
 
 ### 32. Crash recovery ki current limitation?
 
-Overall deadline original `started_at` se count hoti hai. Long outage ke baad ownership reclaim ho sakta hai but useful execution budget already expire ho sakta hai. Recovery ka matlab har outage ke baad successful report guaranteed nahi.
+Overall deadline original `started_at` se count hoti hai. Crash hui job lagbhag 30 seconds mein claimable hoti hai, isliye chhota crash recover ho sakta hai. Long outage ke baad ownership reclaim ho sakta hai but useful execution budget already expire ho sakta hai. Recovery ka matlab har outage ke baad successful report guaranteed nahi.
 
 ### 33. Cancellation kaise work karti hai?
 
@@ -180,11 +180,11 @@ Consistent snapshot export, restore into newly generated database, schema valida
 
 ### 43. LangGraph kyun use kiya?
 
-Typed stage flow aur clear collection/analysis/report boundaries milti hain. Current graph simple linear hai; ordinary functions bhi possible hain. Durable job ownership/checkpoint semantics application-owned PostgreSQL layer mein hain.
+Agent mode ke liye: `decide` ke baad teen raaste hain (tool chalao, report banao, ya rules fallback), `act` se wapas loop hai, aur crash ke baad graph beech ke step se start ho sakta hai. Conditional edges yeh routing explicit rakhte hain. Default pipeline linear hai; uske liye ordinary functions kaafi hote, aur loop bhi while-loop se ban sakta tha. LangGraph ka checkpointer use nahi kiya: checkpoints PostgreSQL mein lease check ke saath save hote hain, taaki purana worker naye attempt ka state overwrite na kare. Human approval graph ka hissa nahi, alag API hai, kyunki investigation read-only hai.
 
 ### 44. Exact graph kya hai?
 
-`START -> collect -> analyze -> report -> END`. No current dynamic tool-planning loop, specialist subagents or second collection round. Roadmap proposal aur implemented graph separate explain karunga.
+Default: `START -> collect -> analyze -> report -> END`. Agent mode: `START -> decide <-> act`, phir `decide -> report`, ya model fail/budget khatam hone par `decide -> collect -> analyze -> report`. Specialist subagents nahi hain. Model tool chunta hai, query ya target nahi.
 
 ### 45. Default model kaunsa hai?
 

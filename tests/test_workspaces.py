@@ -2,6 +2,7 @@
 
 import base64
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -120,6 +121,24 @@ def test_invited_developer_sends_an_incident_and_reads_the_report(hosted):
     view = client.get("/workspace", headers=member).json()
     assert view["usage"]["incidents"] == 1 and view["has_groq_key"] is False
     assert view["id"] == workspace and view["ingest_key_prefix"].startswith("sre_")
+
+
+@pytest.mark.integration
+def test_a_slow_workspace_run_keeps_its_lease(hosted, monkeypatch):
+    """Renewal happens on another thread, which must act for the same workspace."""
+    client, conn, _ = hosted
+    _, member, ingest = sign_up(client, conn)
+    monkeypatch.setattr("ai_sre_agent.worker.RENEW_SECONDS", 0.1)
+    original = Connectors.runbooks
+
+    def slow(self, *args):
+        conn.execute("UPDATE investigations SET lease_until=now()+interval '1 second'")
+        time.sleep(1.5)
+        return original(self, *args)
+
+    monkeypatch.setattr(Connectors, "runbooks", slow)
+    run = client.post("/v1/incidents", json=INCIDENT, headers=ingest).json()["investigation_id"]
+    assert client.get(f"/investigations/{run}/report", headers=member).status_code == 200
 
 
 @pytest.mark.integration

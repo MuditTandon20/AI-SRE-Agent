@@ -2,6 +2,12 @@
 
 ## Unreleased — 0.1.0 development
 
+### Crash recovery (December 2026)
+
+- Save the agent loop after every step. After a worker crash the next attempt keeps the evidence and conversation so far and repeats only the interrupted call.
+- Worker leases last 30 seconds and are renewed while the worker is alive. Previously a crashed job could be claimed only after its own deadline had passed, so the retry always failed.
+- Correct the docs, which described the graph as linear only.
+
 ### Product release (December 2026)
 
 - **Apply migration 009 before deploying this API** (`python scripts/setup_neon.py`). It adds plans, monthly usage, subscriptions and session versions.

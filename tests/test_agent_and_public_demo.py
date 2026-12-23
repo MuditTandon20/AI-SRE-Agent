@@ -173,6 +173,76 @@ def test_api_failure_falls_back_to_labelled_rules(demo, fail_at):
     assert len(sources) == len(set(sources))
 
 
+class Killed(BaseException):
+    """Stands in for a dead process: the worker's `except Exception` never sees it."""
+
+
+def expire_lease(conn):
+    conn.execute("UPDATE investigations SET lease_until=now()-interval '1 second'")
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "crash_in,tool_calls,model_calls",
+    # Only the interrupted call is repeated, and both tries count towards the budget.
+    [("decide", 2, 4), ("act", 3, 3)],
+)
+def test_crash_inside_the_loop_resumes_at_the_interrupted_step(
+    demo, monkeypatch, crash_in, tool_calls, model_calls
+):
+    _, store, conn, settings = demo
+    run_id = queue(store, settings, conn)
+    api = FakeOpenAI(["query_metrics", "query_logs", "submit_analysis"], pool_exhaustion)
+    owner, method = (api, "json") if crash_in == "decide" else (Connectors, "fixture")
+    original, crashed = getattr(owner, method), []
+
+    def dies_once(*args, **kwargs):
+        # In "decide" the first model turn succeeds, so there is progress to lose.
+        if not crashed and (crash_in == "act" or api.bodies):
+            crashed.append(True)
+            raise Killed
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(owner, method, dies_once)
+    with pytest.raises(Killed):
+        run(store, settings, api)
+    saved = conn.execute(
+        "SELECT body FROM workflow_checkpoints WHERE stage='agent_loop'"
+    ).fetchone()[0]
+    assert [step["tool"] for step in saved["steps"]] == ["query_metrics"]
+    expire_lease(conn)
+    run(store, settings, api)
+    report = Report.model_validate(store.report(run_id))
+    usage = report.usage["provider_usage"]
+    assert report.provider == "openai"
+    assert report.analysis.hypotheses[0].cause == "database pool exhaustion"
+    assert [step["tool"] for step in usage["steps"]] == ["query_metrics", "query_logs"]
+    # The evidence gathered before the crash is the evidence reported, with the same IDs.
+    assert report.evidence[0].id == saved["evidence"][0]["id"] and len(report.evidence) == 2
+    assert (report.usage["tool_calls"], report.usage["model_calls"]) == (tool_calls, model_calls)
+    assert len(api.bodies) == 3  # No answered model turn was paid for twice.
+
+
+@pytest.mark.integration
+def test_crash_after_the_model_failed_resumes_at_the_rules(demo, monkeypatch):
+    _, store, conn, settings = demo
+    run_id = queue(store, settings, conn)
+    api = FakeOpenAI(["query_traces"], fail_at=2)
+    with monkeypatch.context() as patch:
+
+        def die(*_args):
+            raise Killed
+
+        patch.setattr(Connectors, "runbooks", die)
+        with pytest.raises(Killed):
+            run(store, settings, api)
+    expire_lease(conn)
+    run(store, settings, api)
+    report = store.report(run_id)
+    assert report["provider"] == "deterministic" and len(api.bodies) == 2
+    assert report["usage"]["provider_usage"]["fallback"]["reason"] == "ConnectorError"
+
+
 @pytest.mark.integration
 def test_spending_cap_blocks_request_before_it_is_sent(demo):
     _, store, conn, settings = demo
