@@ -2,15 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import {
-  ArrowRight,
-  ArrowUpRight,
-  Check,
-  Activity,
-  Siren,
-  FileCheck,
-  BrainCircuit,
-} from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check } from "lucide-react";
 import { date, mutation } from "@/lib/api-client";
 import type { AuditEvent, Incident, Run, Status } from "@/lib/schemas";
 import {
@@ -31,6 +23,7 @@ interface OverviewData {
     active_runs: number;
     failed_runs: number;
     reports: number;
+    awaiting_decision: number;
   };
   recent_runs: Run[];
 }
@@ -209,38 +202,42 @@ export function Overview() {
     ? status.data?.ai.provider
     : workspace.data &&
       (workspace.data.has_groq_key ? "Groq" : "Rules baseline");
+  const counts = data?.counts;
+  const canDecide = !demo || !!member;
+  const plural = (n: number, one: string, many: string) =>
+    `${n} ${n === 1 ? one : many}`;
+  const title = !counts
+    ? "Overview"
+    : canDecide && counts.awaiting_decision
+      ? `${plural(counts.awaiting_decision, "fix needs", "fixes need")} your decision`
+      : counts.open_incidents
+        ? plural(
+            counts.open_incidents,
+            "incident is open",
+            "incidents are open",
+          )
+        : "No open incidents";
   const metrics = [
-    [
-      "Open incidents",
-      data?.counts.open_incidents,
-      Siren,
-      "Across your services",
-    ],
-    [
-      "Active investigations",
-      data?.counts.active_runs,
-      Activity,
-      "Queued and running",
-    ],
-    [
-      "Reports generated",
-      data?.counts.reports,
-      FileCheck,
-      `${data?.counts.failed_runs ?? "—"} failed runs`,
-    ],
-    [
-      "Analyst provider",
-      analyst,
-      BrainCircuit,
-      "Qualitative, uncalibrated confidence",
-    ],
+    ["Open incidents", counts?.open_incidents, "Not resolved yet"],
+    ["Running now", counts?.active_runs, "Queued or being investigated"],
+    canDecide
+      ? [
+          "Waiting for a decision",
+          counts?.awaiting_decision,
+          "Fixes to approve or reject",
+        ]
+      : [
+          "Reports",
+          counts?.reports,
+          `${counts?.failed_runs ?? 0} runs stopped with an error`,
+        ],
+    ["Analyst", analyst, "Names causes from evidence"],
   ] as const;
   return (
     <>
       <Head
-        eyebrow="Workspace overview"
-        title="Your reliability workspace."
-        description="Follow incidents from the first signal to an inspectable, evidence-backed assessment."
+        title={title}
+        description="Alerts come in, the agent weighs the evidence, and a person decides on the fix."
       >
         {member ? (
           <Link className="button" href="/setup">
@@ -261,12 +258,9 @@ export function Overview() {
       </Head>
       <State error={error} loading={isLoading} retry={() => void mutate()} />
       <div className="stats">
-        {metrics.map(([label, value, Icon, foot]) => (
-          <div className="card stat" key={label}>
-            <div className="row between">
-              <span className="statlabel">{label}</span>
-              <Icon size={17} />
-            </div>
+        {metrics.map(([label, value, foot]) => (
+          <div className="stat" key={label}>
+            <span className="statlabel">{label}</span>
             <div className="statvalue">
               {typeof value === "number" ? (
                 <CountUp value={value} />
@@ -296,16 +290,10 @@ export function Overview() {
       <div className="card space">
         <div className="cardhead">
           <h2>Recent investigations</h2>
-          <span className="tiny muted">
-            Server-backed state · Refreshes automatically
-          </span>
+          <span className="tiny muted">Refreshes by itself</span>
         </div>
         {data && <Runs items={data.recent_runs} />}
       </div>
-      <p className="footerhint">
-        Hypotheses are candidates for review. Recommendations do not execute
-        changes.
-      </p>
     </>
   );
 }
@@ -334,7 +322,6 @@ export function IncidentList() {
   return (
     <>
       <Head
-        eyebrow="Incident operations"
         title="Incidents"
         description="Track operational lifecycle separately from each investigation attempt."
       />
@@ -575,7 +562,6 @@ export function Investigations() {
   return (
     <>
       <Head
-        eyebrow="Investigation workspace"
         title="Recent investigations"
         description="The ten most recent bounded runs. Open an incident for its full run history."
       />
@@ -591,7 +577,6 @@ export function Onboarding() {
   return (
     <>
       <Head
-        eyebrow="First useful investigation"
         title="Get started with evidence."
         description="Try a fixture, inspect a report, then connect your own telemetry."
       />

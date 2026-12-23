@@ -2,6 +2,17 @@
 
 ## Unreleased — 0.1.0 development
 
+### Fix decisions and a new console design (December 2026)
+
+- Reports list up to three fixes for the leading cause, best first. Each states its action, risk, how to check it and how to undo it, and cites evidence. They come from a reviewed list in `ai_sre_agent/fixes.py`, never from the model. There are none when evidence is insufficient, confidence is low or the cause is not on the list.
+- A person approves one fix or rejects them all in the console. Name, time and reason go to the audit log. **An approval is a record: nothing is executed.** If someone else decided first, the later choice is refused until its author has seen the earlier one.
+- The overview counts the reports that still need a decision. The public demo shows the fixes but no decisions.
+- No migration is needed. Deploy the API before the console.
+- New design for the home page and the console, with an animated example incident, a line from alert to decision, page and theme transitions. Motion stops when the device asks for less of it. No new dependencies.
+- The console's navigation stays in place while pages change. Before, the whole screen was replaced by a loading card on every click.
+- Signing in or out loads a fresh page, so nothing from the previous session stays in memory.
+- The evidence panel now uses the colours of the chosen theme.
+
 ### Crash recovery (December 2026)
 
 - Save the agent loop after every step. After a worker crash the next attempt keeps the evidence and conversation so far and repeats only the interrupted call.

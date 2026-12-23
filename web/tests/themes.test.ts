@@ -30,6 +30,8 @@ const text = [
   ["ink", "amber-soft"],
   ["muted", "amber-soft"],
   ["green", "green-soft"],
+  ["ink", "green-soft"],
+  ["ink", "red-soft"],
   ["green", "surface"],
   ["amber", "amber-soft"],
   ["red", "red-soft"],
@@ -70,12 +72,14 @@ describe("themes", () => {
     for (const [name] of themes)
       expect(Object.keys(tokens(name)).sort(), name).toEqual(names);
     expect(tokens("system")).toEqual(tokens("midnight"));
-    const used = ["app/globals.css", "app/site.css"]
+    const used = ["app/globals.css", "app/site.css", "app/decide.css"]
       .map((file) => readFileSync(file, "utf8"))
       .join("\n");
     expect(used.match(/#[0-9a-f]{3,8}\b(?=[;, )])/gi)).toBeNull();
+    // The others say which font, or where and when something moves.
+    const other = ["font-sans", "font-mono", "step", "at", "from-x", "from-y"];
     for (const [, token] of used.matchAll(/var\(--([a-z-]+)\)/g))
-      expect(names, token).toContain(token);
+      expect([...names, ...other], token).toContain(token);
   });
   it("falls back to the device setting for an unknown cookie", () => {
     expect(readTheme("ember")).toBe("ember");

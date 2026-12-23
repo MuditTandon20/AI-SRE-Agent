@@ -338,6 +338,7 @@ def test_public_route_policy_rejects_lookalike_paths():
     assert not readable("POST", f"/investigations/{run_id}/report")
     for path in [
         f"/investigations/{run_id}/review",
+        f"/investigations/{run_id}/decisions",
         "/console/status/",
         "/console/statusx",
         "/incidents/1/timeline/../../settings/ai",

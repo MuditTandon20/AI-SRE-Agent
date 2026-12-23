@@ -71,6 +71,7 @@ flowchart LR
 - Read-only Prometheus/Loki evidence, optional Tempo/GitHub/Kubernetes context, local runbooks and scoped historical reports.
 - Persisted call budgets, deadlines, bounded responses, worker leases, cancellation and stage recovery.
 - Ranked hypotheses with actual evidence IDs, contradictions, missing evidence and an insufficient-evidence outcome.
+- Up to three fix options for the leading cause, from a reviewed list, with risk, check and undo steps. A person approves or rejects them; the decision is recorded and nothing is executed.
 - Optional OpenAI analyst, single-pass or as an agent loop, with daily and total spending caps and a labelled fallback to the rules.
 - A side-by-side comparison of the LLM and the rules on the 30 synthetic incidents.
 - Optional Jev sufficiency evaluation, Slack MCP and AWS SES adapters.

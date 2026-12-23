@@ -11,6 +11,7 @@ from langgraph.graph import END, START, StateGraph
 from ai_sre_agent import agent
 from ai_sre_agent.connectors import ConnectorError, Connectors
 from ai_sre_agent.domain import Analysis, Evidence, Report, utcnow
+from ai_sre_agent.fixes import fix_options
 from ai_sre_agent.fixture_evidence import TOOLS as FIXTURE_TOOLS
 from ai_sre_agent.incidents import IncidentRepository
 from ai_sre_agent.providers import (
@@ -524,13 +525,19 @@ def investigate(job, store, settings, connectors=None):
             for event in store.timeline(job["incident_id"])
         ]
         current = store.get_investigation(job["id"])
+        analysis = Analysis.model_validate(state["analysis"])
+        fixes, fix_note = fix_options(
+            analysis, [Evidence.model_validate(item) for item in state["evidence"]]
+        )
         result = Report(
             incident_id=job["incident_id"],
             investigation_id=str(job["id"]),
             mode=job["mode"],
             service=incident["service"],
             environment=incident["environment"],
-            analysis=Analysis.model_validate(state["analysis"]),
+            analysis=analysis,
+            fixes=fixes,
+            fix_note=fix_note,
             evidence=state["evidence"],
             timeline=timeline,
             limitations=state["limitations"]

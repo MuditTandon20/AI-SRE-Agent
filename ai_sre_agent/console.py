@@ -10,14 +10,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ai_sre_agent.connectors import ConnectorError, Connectors
 from ai_sre_agent.domain import Report, utcnow
 from ai_sre_agent.incidents import SCOPE_PATTERN
 from ai_sre_agent.providers import CompatibleProvider, OpenAIProvider, deterministic_analysis
 from ai_sre_agent.safety import Budget, BudgetExceeded, authorize, redact
-from ai_sre_agent.store import QueueFull, Store
+from ai_sre_agent.store import FIX_DECISION, QueueFull, Store
 
 
 def console_operator(request: Request):
@@ -294,13 +294,19 @@ def overview(request: Request):
             + "SELECT (SELECT count(*) FROM scoped WHERE status!='resolved') AS open_incidents, "
             "count(*) FILTER (WHERE r.status IN ('queued','running')) AS active_runs, "
             "count(*) FILTER (WHERE r.status='failed') AS failed_runs, "
-            "(SELECT count(*) FROM reports p JOIN scoped s ON s.id=p.incident_id) AS reports "
+            "(SELECT count(*) FROM reports p JOIN scoped s ON s.id=p.incident_id) AS reports, "
+            # Only an open incident's newest report still needs a person's decision.
+            "(SELECT count(*) FROM (SELECT DISTINCT ON (s.id) "
+            f"{FIX_DECISION} AS decision FROM scoped s JOIN investigations i ON i.incident_id=s.id "
+            "JOIN reports r ON r.investigation_id=i.id WHERE s.status!='resolved' "
+            "ORDER BY s.id,i.created_at DESC) newest WHERE decision='waiting') AS awaiting_decision "
             "FROM investigations r JOIN scoped s ON s.id=r.incident_id",
             params,
         ).fetchone()
         runs = cur.execute(
             scoped + "SELECT i.id,i.incident_id,i.status,i.mode,i.created_at,i.finished_at, "
-            "r.body->'analysis'->>'outcome' AS outcome FROM investigations i "
+            f"r.body->'analysis'->>'outcome' AS outcome,{FIX_DECISION} AS decision "
+            "FROM investigations i "
             "JOIN scoped s ON s.id=i.incident_id "
             "LEFT JOIN reports r ON r.investigation_id=i.id ORDER BY i.created_at DESC LIMIT 10",
             params,
@@ -424,6 +430,85 @@ def review(run_id: UUID, body: Review, request: Request):
             run_id,
         )
     return row
+
+
+class Decision(BaseModel):
+    """A person's answer to a report's fix options. It records a choice and runs nothing."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    decision: Literal["approved", "rejected"]
+    option_id: str | None = Field(default=None, max_length=100)
+    note: str = Field(default="", max_length=3000)
+    # The newest decision the person had on screen, so nobody overrides one they have not seen.
+    replaces: int | None = None
+
+    @model_validator(mode="after")
+    def complete(self):
+        if (self.decision == "approved") != (self.option_id is not None):
+            raise ValueError("Approve exactly one option, or reject them all")
+        if self.decision == "rejected" and not self.note:
+            raise ValueError("Say why the options were rejected")
+        return self
+
+
+DECISIONS = (
+    "SELECT id,created_at,details FROM timeline_events WHERE investigation_id=%s "
+    "AND kind IN ('fix.approved','fix.rejected') ORDER BY id DESC LIMIT 50"
+)
+
+
+def decision_row(row):
+    fields = ("decision", "option_id", "title", "note", "actor")
+    return {
+        "id": row["id"],
+        "created_at": row["created_at"],
+        **{key: row["details"].get(key) for key in fields},
+    }
+
+
+@router.get("/investigations/{run_id}/decisions")
+def decisions(run_id: UUID, request: Request):
+    with request.app.state.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(DECISIONS, (run_id,)).fetchall()
+    return {"items": [decision_row(row) for row in rows]}
+
+
+@router.post("/investigations/{run_id}/decision", status_code=201)
+def decide(run_id: UUID, body: Decision, request: Request):
+    # The audit log is the record: it is insert-only for the hosted API's database role.
+    actor = getattr(request.state, "member", None) or authorize(request)
+    with request.app.state.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"fix:{run_id}",))
+        stored = cur.execute(
+            "SELECT incident_id,body FROM reports WHERE investigation_id=%s", (run_id,)
+        ).fetchone()
+        if not stored:
+            raise HTTPException(404, "Report not available for a decision")
+        options = {option["id"]: option for option in stored["body"].get("fixes") or []}
+        if not options:
+            raise HTTPException(409, "This report has no fix options to decide on")
+        if body.option_id is not None and body.option_id not in options:
+            raise HTTPException(422, "The report does not offer this option")
+        latest = cur.execute(DECISIONS, (run_id,)).fetchone()
+        if (latest["id"] if latest else None) != body.replaces:
+            raise HTTPException(409, "Someone else has decided since you opened this report")
+        chosen = options.get(body.option_id)
+        Store.event(
+            cur,
+            stored["incident_id"],
+            f"fix.{body.decision}",
+            {
+                "actor": actor,
+                "status": body.decision,
+                "decision": body.decision,
+                "option_id": body.option_id,
+                "title": chosen and chosen["title"],
+                "note": body.note,
+                "executed": False,
+            },
+            run_id,
+        )
+        return decision_row(cur.execute(DECISIONS, (run_id,)).fetchone())
 
 
 @router.get("/console/runbooks")

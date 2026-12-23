@@ -1,4 +1,6 @@
 "use client";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import {
   Overview,
   IncidentList,
@@ -19,7 +21,12 @@ import {
 import { Head } from "./shared";
 import { Benchmarks, Dependencies } from "./analysis";
 import { AnalystComparison } from "./comparison";
-import { useDemoMode, useMember } from "./demo-mode";
+import {
+  MemberProvider,
+  useDemoMode,
+  useMember,
+  type MemberInfo,
+} from "./demo-mode";
 import { Setup } from "./setup";
 import { Account } from "./account";
 
@@ -38,7 +45,29 @@ const memberPages = [
   "runbooks",
   "account",
 ];
-export function ConsolePage({ path }: { path: string[] }) {
+export function ConsolePage({
+  path,
+  member,
+}: {
+  path: string[];
+  member: MemberInfo;
+}) {
+  const router = useRouter();
+  const shell = useMember();
+  // The session ended, or changed in another tab, since the shell was drawn.
+  const stale =
+    shell?.workspace !== member?.workspace ||
+    shell?.username !== member?.username;
+  useEffect(() => {
+    if (stale) router.refresh();
+  }, [stale, router]);
+  return (
+    <MemberProvider value={member}>
+      <Content path={path} />
+    </MemberProvider>
+  );
+}
+function Content({ path }: { path: string[] }) {
   const demo = useDemoMode();
   const member = useMember();
   if (member && !memberPages.includes(path[0]))

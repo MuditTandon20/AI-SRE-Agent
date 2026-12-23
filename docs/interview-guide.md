@@ -370,6 +370,8 @@ Application audit history hai with access boundaries, not cryptographically appe
 
 Investigation model ke paas executable tools ya production write credentials nahi. Separate executor only allowlisted local-demo reset supports karta hai after independently validated approval. Recommendations authority to execute nahi hain.
 
+Report leading cause ke liye up to three fixes bhi dikhati hai, lekin woh `fixes.py` ki reviewed list se aate hain, model se nahi. Engineer console mein approve ya reject karta hai; naam, time aur reason audit log mein jaate hain, execute kuch nahi hota.
+
 ### 90. Approval digest kya protect karta hai?
 
 Approval exact immutable action body/digest ko bind karti hai. Body/target/parameters/expiry change ho toh approval invalid hoti hai. Executor independently digest, state, expiry, target and preconditions rechecks karta hai.

@@ -18,6 +18,15 @@ from ai_sre_agent.scenarios import scenario_names
 LEASE_SECONDS = 30
 
 
+# What a person has decided about a run's fix options, for queries that join the run as i and its
+# report as r: NULL when there is nothing to decide.
+FIX_DECISION = (
+    "CASE WHEN jsonb_array_length(coalesce(r.body->'fixes','[]'::jsonb))>0 THEN coalesce("
+    "(SELECT split_part(t.kind,'.',2) FROM timeline_events t WHERE t.investigation_id=i.id "
+    "AND t.kind IN ('fix.approved','fix.rejected') ORDER BY t.id DESC LIMIT 1),'waiting') END"
+)
+
+
 class QueueFull(RuntimeError):
     pass
 

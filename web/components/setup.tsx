@@ -289,7 +289,6 @@ export function Setup() {
   return (
     <>
       <Head
-        eyebrow="Connect alerts"
         title="Send your alerts to the agent."
         description="When an alert fires, send it with the logs and metric values you already have. The agent reads only what you send; it never logs in to your systems."
       >

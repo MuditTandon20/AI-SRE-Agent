@@ -11,12 +11,21 @@ function subscribe(changed: () => void) {
   observer.observe(root(), { attributeFilter: ["data-theme"] });
   return () => observer.disconnect();
 }
-function choose(theme: Theme) {
+function choose(theme: Theme, button: HTMLElement | null) {
   document.cookie = `${themeCookie}=${theme}; path=/; max-age=31536000; samesite=lax`;
   const apply = () => root().setAttribute("data-theme", theme);
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (calm || !document.startViewTransition) apply();
-  else document.startViewTransition(apply);
+  if (calm || !document.startViewTransition) return apply();
+  const box = button?.getBoundingClientRect();
+  if (box) {
+    root().style.setProperty("--from-x", `${box.x + box.width / 2}px`);
+    root().style.setProperty("--from-y", `${box.y + box.height / 2}px`);
+  }
+  try {
+    document.startViewTransition({ update: apply, types: ["theme"] });
+  } catch {
+    apply(); // Browsers whose first version took only a function.
+  }
 }
 export function ThemePicker() {
   const theme = useSyncExternalStore(
@@ -67,7 +76,7 @@ export function ThemePicker() {
                 type="radio"
                 name="theme"
                 checked={theme === name}
-                onChange={() => choose(name)}
+                onChange={() => choose(name, button.current)}
               />
             </label>
           ))}

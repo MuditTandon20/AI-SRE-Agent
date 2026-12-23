@@ -1,17 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import {
-  CheckCircle2,
-  Download,
-  ExternalLink,
-  FileSearch,
-  X,
-} from "lucide-react";
+import { ArrowRight, Download, ExternalLink, X } from "lucide-react";
 import { api, date, mutation } from "@/lib/api-client";
 import {
   analystUsageSchema,
   type AuditEvent,
+  type Decision,
   type Evidence,
   type Report,
   type Run,
@@ -19,10 +14,23 @@ import {
   runLabel,
   safeSource,
 } from "@/lib/schemas";
+import { Citation, KindIcon } from "./citation";
+import { FixOptions } from "./decision";
 import { useDemoMode, useMember } from "./demo-mode";
 import { Pipeline } from "./pipeline";
 import { Badge, Events, Head, State, useApi } from "./shared";
 
+const titles: Record<string, string> = {
+  queued: "Waiting to start",
+  running: "Investigating",
+  failed: "The investigation stopped with an error",
+  cancelled: "This investigation was stopped",
+};
+const sources: Record<string, string> = {
+  fixture: "Synthetic fixture evidence",
+  provided: "Uses only the evidence sent with the alert",
+  live: "Evidence from your connected sources",
+};
 const allTabs = [
   "Overview",
   "Evidence",
@@ -48,6 +56,11 @@ export function InvestigationReport({ id }: { id: string }) {
   useEffect(() => {
     if (completed) void refreshEvents();
   }, [completed, refreshEvents]);
+  const canDecide = !demo || !!member;
+  const decisions = useApi<{ items: Decision[] }>(
+    completed && canDecide ? `/investigations/${id}/decisions` : null,
+    15000,
+  );
   const [tab, setTab] = useState("Overview");
   const [selected, setSelected] = useState<Evidence | null>(null);
   const [actionError, setActionError] = useState("");
@@ -55,6 +68,7 @@ export function InvestigationReport({ id }: { id: string }) {
   const [notice, setNotice] = useState("");
   const parsed = result.data ? reportSchema.safeParse(result.data) : undefined;
   const report = parsed?.success ? parsed.data : undefined;
+  const cause = report?.analysis.hypotheses.at(0)?.cause;
   const active = run.data && ["queued", "running"].includes(run.data.status);
   async function download(format: "json" | "markdown") {
     setActionError("");
@@ -90,13 +104,35 @@ export function InvestigationReport({ id }: { id: string }) {
   return (
     <>
       <Head
-        eyebrow="Investigation report"
         title={
           report
-            ? `${report.service} investigation`
-            : `Investigation ${id.slice(0, 8)}`
+            ? (cause ?? "Not enough evidence to name a cause")
+            : (titles[run.data?.status ?? ""] ??
+              `Investigation ${id.slice(0, 8)}`)
         }
-        description="An inspectable assessment with its sources, uncertainty and execution history."
+        description={report?.analysis.summary ?? ""}
+        meta={
+          run.data && (
+            <>
+              <Badge>{runLabel(run.data, report)}</Badge>
+              {report && (
+                <>
+                  <Link href={`/incidents/${report.incident_id}`}>
+                    INC-{report.incident_id}
+                  </Link>
+                  <span>
+                    {report.service}, {report.environment}
+                  </span>
+                </>
+              )}
+              <span>{date(run.data.finished_at ?? run.data.created_at)}</span>
+              {report && (
+                <span>{report.model || "Rules baseline, no model"}</span>
+              )}
+              <span>{sources[run.data.mode]}</span>
+            </>
+          )
+        }
       >
         {report && (
           <>
@@ -164,59 +200,17 @@ export function InvestigationReport({ id }: { id: string }) {
           {notice}
         </p>
       )}
-      {run.data && (
-        <div className="reporthero">
-          <div className="row between">
-            <span className="mono tiny">{id}</span>
-            <div className="row">
-              <Badge>{run.data.mode}</Badge>
-              <Badge>{runLabel(run.data, report)}</Badge>
-            </div>
-          </div>
-          <h2>
-            {report?.analysis.summary ||
-              (active
-                ? "Gathering bounded evidence…"
-                : run.data.status === "failed"
-                  ? "The investigation failed."
-                  : run.data.status === "cancelled"
-                    ? "The investigation was cancelled."
-                    : "Waiting for the report.")}
-          </h2>
-          <p>
-            {run.data.mode === "fixture"
-              ? "Synthetic fixture evidence · This run does not describe production telemetry."
-              : run.data.mode === "provided"
-                ? "Evidence sent with the alert · The agent saw only what was sent; check coverage before acting."
-                : "Live connector evidence · Check provenance and coverage before acting."}
-          </p>
-          <div className="reportmetrics">
-            <div>
-              <small>Created</small>
-              <b>{date(run.data.created_at)}</b>
-            </div>
-            <div>
-              <small>Provider / model</small>
-              <b>
-                {report
-                  ? `${report.provider} / ${report.model || "signature baseline"}`
-                  : "Not reported yet"}
-              </b>
-            </div>
-            <div>
-              <small>Reserved tool calls</small>
-              <b>{run.data.budget?.tool_calls ?? "Not recorded"}</b>
-            </div>
-            <div>
-              <small>Finished</small>
-              <b>{date(run.data.finished_at)}</b>
-            </div>
-          </div>
-          {run.data.error && <p>Error category: {run.data.error}</p>}
-        </div>
+      {run.data?.error && (
+        <p className="callout error">Error category: {run.data.error}</p>
       )}
-      {run.data && active && (
-        <Pipeline run={run.data} events={events.data?.items ?? []} />
+      {run.data && (
+        <Pipeline
+          run={run.data}
+          events={events.data?.items ?? []}
+          report={report}
+          decision={decisions.data && (decisions.data.items.at(0) ?? null)}
+          canDecide={canDecide}
+        />
       )}
       {active && (
         <div className="callout" role="status">
@@ -281,7 +275,24 @@ export function InvestigationReport({ id }: { id: string }) {
         aria-labelledby={`tab-${tab.replaceAll(" ", "-")}`}
       >
         {tab === "Overview" && report && (
-          <ReportOverview report={report} select={setSelected} />
+          <ReportOverview report={report} select={setSelected}>
+            {(!canDecide || decisions.data) && (
+              <FixOptions
+                key={id}
+                report={report}
+                decisions={decisions.data?.items ?? []}
+                canDecide={canDecide}
+                refresh={() =>
+                  Promise.all([decisions.mutate(), events.mutate()])
+                }
+                select={setSelected}
+              />
+            )}
+            <State
+              error={decisions.error}
+              retry={() => void decisions.mutate()}
+            />
+          </ReportOverview>
         )}
         {tab === "Overview" && !report && (
           <div className="card">
@@ -348,159 +359,130 @@ export function InvestigationReport({ id }: { id: string }) {
 function ActivityIndicator() {
   return <span className="pulse" aria-hidden="true" />;
 }
-function Citation({
-  id,
+function CitedEvidence({
+  cause,
   report,
   select,
-  against = false,
 }: {
-  id: string;
+  cause: Report["analysis"]["hypotheses"][number];
   report: Report;
   select: (e: Evidence) => void;
-  against?: boolean;
 }) {
-  const evidence = report.evidence.find((e) => e.id === id);
-  return evidence ? (
-    <button
-      className={`citation ${against ? "against" : ""}`}
-      title={evidence.source}
-      onClick={() => select(evidence)}
-    >
-      <FileSearch size={12} />
-      {id.slice(0, 8)}
-      <span className="sr-only">Open evidence {id}</span>
-    </button>
-  ) : (
-    <Badge>Invalid citation: {id}</Badge>
+  return (
+    <div className="cited">
+      <div>
+        <span className="tiny muted">Supported by</span>
+        <div className="row wrap">
+          {cause.supporting_evidence.map((id) => (
+            <Citation key={id} id={id} report={report} select={select} />
+          ))}
+        </div>
+      </div>
+      <div>
+        <span className="tiny muted">Contradicted by</span>
+        {cause.contradicting_evidence.length ? (
+          <div className="row wrap">
+            {cause.contradicting_evidence.map((id) => (
+              <Citation
+                key={id}
+                id={id}
+                report={report}
+                select={select}
+                against
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="tiny">Nothing cited, which does not rule it out</p>
+        )}
+      </div>
+    </div>
   );
 }
 function ReportOverview({
   report,
   select,
+  children,
 }: {
   report: Report;
   select: (e: Evidence) => void;
+  children: React.ReactNode;
 }) {
+  const [leading, ...others] = report.analysis.hypotheses;
   return (
     <div className="grid cols2">
       <div className="stack">
-        <div className="card">
-          <div className="cardhead">
-            <h2>Ranked hypotheses</h2>
-            <Badge>{report.analysis.outcome}</Badge>
-          </div>
-          {report.analysis.hypotheses.map((h, index) => (
-            <article
-              key={index}
-              className={`hypothesis ${index === 0 ? "leading" : ""}`}
-            >
-              <div className="row between">
-                <span className="eyebrow">
-                  {index === 0 ? "Leading candidate" : `Candidate ${index + 1}`}
-                </span>
-                <Badge>{h.confidence} confidence</Badge>
+        <section className="card">
+          {leading ? (
+            <>
+              <div className="cardhead">
+                <h2>Why this cause</h2>
+                <Badge>{leading.confidence} confidence</Badge>
               </div>
-              <h3>{h.cause}</h3>
-              <p className="muted">{h.reasoning}</p>
-              <p className="tiny">
-                <b>Supporting evidence</b>
+              <p>{leading.reasoning}</p>
+              <CitedEvidence cause={leading} report={report} select={select} />
+              <p className="tiny muted">
+                The confidence is a judgement, not a measured probability.
               </p>
-              <div className="row wrap">
-                {h.supporting_evidence.map((id) => (
-                  <Citation key={id} id={id} report={report} select={select} />
-                ))}
-              </div>
-              <p className="tiny">
-                <b>Contradictory evidence</b>
-              </p>
-              {h.contradicting_evidence.length ? (
-                <div className="row wrap">
-                  {h.contradicting_evidence.map((id) => (
-                    <Citation
-                      key={id}
-                      id={id}
-                      report={report}
-                      select={select}
-                      against
-                    />
-                  ))}
-                </div>
-              ) : (
-                <p className="tiny muted">
-                  No counter-evidence cited. This does not establish the absence
-                  of contradictions.
-                </p>
-              )}
-            </article>
-          ))}
-          {!report.analysis.hypotheses.length && (
+            </>
+          ) : (
             <div className="callout warning">
               <b>Insufficient evidence</b>
               <p>
-                The analyst abstained. Collect the missing operational signals
-                before drawing a conclusion.
+                The analyst named no cause. Collect the missing signals before
+                drawing a conclusion.
               </p>
             </div>
           )}
-          <p className="tiny muted">
-            Confidence is qualitative and uncalibrated. No probability of
-            correctness is implied.
-          </p>
-        </div>
-        <div className="card">
-          <h2>Suggested next checks</h2>
-          <p className="tiny muted">
-            Recommendations only · No actions executed
-          </p>
+        </section>
+        {children}
+        {!!others.length && (
+          <section className="card">
+            <h2>Other causes considered</h2>
+            {others.map((cause, index) => (
+              <article className="othercause" key={index}>
+                <div className="row between">
+                  <h3 className="causename">{cause.cause}</h3>
+                  <Badge>{cause.confidence} confidence</Badge>
+                </div>
+                <p className="muted">{cause.reasoning}</p>
+                <CitedEvidence cause={cause} report={report} select={select} />
+              </article>
+            ))}
+          </section>
+        )}
+        <section className="card">
+          <h2>What to check next</h2>
           {report.analysis.recommendations.map((text, i) => (
             <div className="nextcheck" key={i}>
-              <CheckCircle2 size={17} />
+              <ArrowRight size={16} />
               <span>{text}</span>
             </div>
           ))}
-        </div>
+        </section>
       </div>
       <div className="stack">
-        <AnalystCard report={report} />
-        <div className="card uncertainty">
-          <div className="cardhead">
-            <h2>Unknowns & missing evidence</h2>
-            <Badge>Review required</Badge>
-          </div>
+        <section className="card uncertainty">
+          <h2>Still unknown</h2>
           {report.analysis.missing_evidence.map((text, i) => (
             <p className="bullet" key={i}>
               {text}
             </p>
           ))}
-        </div>
-        <div className="card">
-          <h2>Limitations</h2>
+        </section>
+        <AnalystCard report={report} />
+        <section className="card">
+          <h2>About this report</h2>
           {report.limitations.map((text, i) => (
             <p className="tiny muted bullet" key={i}>
               {text}
             </p>
           ))}
-        </div>
-        <div className="card">
-          <h2>Report provenance</h2>
-          <dl>
-            <dt>Service</dt>
-            <dd>{report.service}</dd>
-            <dt>Environment</dt>
-            <dd>{report.environment}</dd>
-            <dt>Generated</dt>
-            <dd>{date(report.generated_at)}</dd>
-            <dt>Evidence records</dt>
-            <dd>{report.evidence.length}</dd>
-            <dt>Usage</dt>
-            <dd>
-              <pre>{JSON.stringify(report.usage, null, 2)}</pre>
-            </dd>
-          </dl>
-          <Link href={`/incidents/${report.incident_id}`}>
-            Open incident INC-{report.incident_id} →
-          </Link>
-        </div>
+          <details className="usage">
+            <summary>Usage and limits recorded for this run</summary>
+            <pre>{JSON.stringify(report.usage, null, 2)}</pre>
+          </details>
+        </section>
       </div>
     </div>
   );
@@ -576,7 +558,10 @@ function EvidenceList({
       {filtered.map((e) => (
         <button className="evidencecard" key={e.id} onClick={() => select(e)}>
           <div className="row between">
-            <b>{e.source}</b>
+            <b className="row">
+              <KindIcon kind={e.kind} size={16} />
+              {e.source}
+            </b>
             <Badge>{e.synthetic ? "synthetic" : e.kind}</Badge>
           </div>
           <span className="mono tiny">{e.id}</span>
@@ -606,23 +591,31 @@ function EvidenceDrawer({
   useEffect(() => {
     ref.current?.showModal();
   }, []);
+  // The drawer slides out first; without motion it goes at once.
+  function leave() {
+    ref.current?.close();
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setTimeout(close, calm ? 0 : 200);
+  }
   const source = safeSource(item.source_url);
   return (
     <dialog
       ref={ref}
       className="drawer"
-      onCancel={close}
+      onCancel={(e) => {
+        e.preventDefault();
+        leave();
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) close();
+        if (e.target === ref.current) leave();
       }}
     >
       <div className="drawer-inner">
         <div className="cardhead">
           <div>
-            <p className="eyebrow">Stored evidence</p>
             <h2>{item.source}</h2>
           </div>
-          <button aria-label="Close evidence" onClick={close}>
+          <button aria-label="Close evidence" onClick={leave}>
             <X size={17} />
           </button>
         </div>

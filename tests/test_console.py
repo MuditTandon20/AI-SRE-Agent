@@ -130,6 +130,69 @@ def test_console_sample_review_filters_and_audit(console_runtime):
 
 
 @pytest.mark.integration
+def test_a_person_approves_rejects_and_never_overrides_unseen_decisions(console_runtime):
+    client, store, conn, settings = console_runtime
+    run = client.post("/console/sample", json={"scenario": "database_pool"}).json()["id"]
+    decide = f"/investigations/{run}/decision"
+    approve = {"decision": "approved", "option_id": "pool-stop-holder"}
+
+    def shown():
+        view = client.get("/console/overview").json()
+        incident = view["recent_runs"][0]["incident_id"]
+        run = client.get(f"/incidents/{incident}/investigations").json()["items"][0]
+        assert run["decision"] == view["recent_runs"][0]["decision"]
+        return view["counts"]["awaiting_decision"], run["decision"]
+
+    assert client.post(decide, json=approve).status_code == 404
+    assert shown() == (0, None)
+    assert run_once(store, settings)
+    assert shown() == (1, "waiting")
+    report = client.get(f"/investigations/{run}/report").json()
+    assert [option["id"] for option in report["fixes"]][0] == "pool-stop-holder"
+    assert "Fix options" in client.get(f"/investigations/{run}/report?format=markdown").text
+
+    for bad in (
+        {"decision": "approved"},
+        {"decision": "rejected"},
+        {"decision": "rejected", "option_id": "pool-stop-holder", "note": "no"},
+        {"decision": "approved", "option_id": "network-reroute"},
+    ):
+        assert client.post(decide, json=bad).status_code == 422, bad
+    first = client.post(decide, json={**approve, "note": "Owner agreed token=private"})
+    assert first.status_code == 201, first.text
+    assert "private" not in first.text
+    assert first.json()["title"] == report["fixes"][0]["title"]
+    # A second person who had not seen that decision is told, instead of replacing it.
+    reject = {"decision": "rejected", "note": "The export is needed tonight"}
+    assert client.post(decide, json=reject).status_code == 409
+    second = client.post(decide, json={**reject, "replaces": first.json()["id"]})
+    assert second.status_code == 201, second.text
+    assert shown() == (0, "rejected")
+    items = client.get(f"/investigations/{run}/decisions").json()["items"]
+    assert [item["decision"] for item in items] == ["rejected", "approved"]
+    assert all(item["actor"] == "local-demo" for item in items)
+    # Approval is a record. It proposes and runs nothing.
+    assert conn.execute("SELECT count(*) FROM remediation_proposals").fetchone()[0] == 0
+    events = conn.execute(
+        "SELECT details->>'executed' FROM timeline_events WHERE kind LIKE 'fix.%'"
+    ).fetchall()
+    assert events == [("false",), ("false",)]
+
+
+@pytest.mark.integration
+def test_no_decision_without_fix_options(console_runtime):
+    client, store, _, settings = console_runtime
+    run = client.post("/console/sample", json={"scenario": "ambiguous"}).json()["id"]
+    assert run_once(store, settings)
+    report = client.get(f"/investigations/{run}/report").json()
+    assert report["fixes"] == [] and "does not support" in report["fix_note"]
+    reply = client.post(
+        f"/investigations/{run}/decision", json={"decision": "rejected", "note": "n"}
+    )
+    assert reply.status_code == 409
+
+
+@pytest.mark.integration
 def test_ai_activation_persists_and_queued_run_keeps_snapshot(console_runtime):
     client, store, conn, settings = console_runtime
     config = {"provider": "deterministic", "model": "baseline-v1"}

@@ -1,7 +1,6 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 export function LoginForm({
   hosted = false,
@@ -10,7 +9,6 @@ export function LoginForm({
   hosted?: boolean;
   openSignup?: boolean;
 }) {
-  const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return (
@@ -33,7 +31,8 @@ export function LoginForm({
             });
             form.reset();
             if (!response.ok) throw new Error((await response.json()).detail);
-            router.replace("/overview");
+            // A full load, so that nothing from the previous session stays in memory.
+            window.location.replace("/overview");
           } catch (e) {
             setError(e instanceof Error ? e.message : "Sign-in failed");
             setBusy(false);

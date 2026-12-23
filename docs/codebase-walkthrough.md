@@ -143,10 +143,12 @@ Browser `/api/backend/...` call karta hai. Next server session, method/path allo
 
 | Frontend file | Role |
 | --- | --- |
-| `app/[[...page]]/page.tsx`, `components/console-page.tsx` | URL -> console screen |
-| `components/app-shell.tsx` | Navigation and frame |
+| `app/(console)/layout.tsx`, `components/app-shell.tsx` | Navigation and header; they stay while the screen changes |
+| `app/(console)/[...page]/page.tsx`, `components/console-page.tsx` | URL -> console screen |
+| `app/page.tsx` | Home page, or a redirect into the console |
 | `components/workspace.tsx` | Overview, incidents and investigation controls |
 | `components/report.tsx` | Report/evidence/tool/audit/review UI |
+| `components/decision.tsx` | Fix options, approve and reject |
 | `components/configuration.tsx` | Analyst and connector screens |
 | `components/operations.tsx` | History/activity/operations screens |
 | `components/analysis.tsx` | Benchmarks and observed dependencies |

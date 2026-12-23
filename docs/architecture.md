@@ -141,6 +141,8 @@ External notification delivery is at-least-once in crash/timeout windows; Slack 
 
 ## Approval/execution boundary
 
+A report may list up to three fixes from the reviewed list in `ai_sre_agent/fixes.py`; the model only names the cause. A person approves or rejects them in the console, which appends a `fix.approved` or `fix.rejected` event to `timeline_events`. No executor reads those events.
+
 Remediation is disabled by default. A separate executor supports only `reset_demo` for `demo-service/local`. A proposal is immutable and digested, expires, and includes an exact expected scenario. An independent approver token approves that digest. The executor reads persisted approval, checks expiry/digest/action/target/precondition, claims execution, resets the configured local lab, and verifies healthy state. Completed requests return the recorded result. An ambiguous `executing` state after a crash requires manual reconciliation; it is never blindly retried. Resetting a failed demo to healthy is the only supported effect; arbitrary shell, rollback of production changes, and production actions are absent.
 
 Shared static tokens represent installation roles. Optional named operator accounts add viewer/operator/admin permissions with service/environment grants and signed console sessions; approver and delivery identities still use separate static roles. See [free local setup](free-local-setup.md). Database grant templates separate API, worker and executor capabilities from migration ownership. Enterprise SSO, named production approval identity and production acceptance still require further design and verification.

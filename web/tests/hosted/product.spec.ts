@@ -99,6 +99,11 @@ test("sign up, investigate, upgrade, change password and leave", async ({
   // Without a reload: events recorded just before the run finished are shown too.
   await page.getByRole("tab", { name: "Tool timeline" }).click();
   await expect(page.getByText("tool.success").first()).toBeVisible();
+  await page.getByRole("tab", { name: "Overview", exact: true }).click();
+  await page.getByRole("button", { name: "Approve this fix" }).click();
+  await expect(page.getByText(`Approved by ${username}`)).toBeVisible();
+  await page.goto("/overview");
+  await expect(page.getByText("approved", { exact: true })).toBeVisible();
 
   await page.goto("/account");
   await expect(

@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { mutation } from "@/lib/api-client";
 import { checkoutAddress, plans, type PlanName } from "@/lib/plans";
 import { PlanCards } from "./plan-cards";
@@ -238,7 +237,6 @@ function Password() {
   );
 }
 function DeleteWorkspace({ name }: { name: string }) {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
@@ -253,8 +251,8 @@ function DeleteWorkspace({ name }: { name: string }) {
         setError("");
         try {
           await change("DELETE", { password });
-          router.replace("/");
-          router.refresh();
+          // A full load, so that nothing from the previous session stays in memory.
+          window.location.replace("/");
         } catch (e) {
           setError(failure(e));
           setBusy(false);
@@ -295,7 +293,6 @@ export function Account() {
   return (
     <>
       <Head
-        eyebrow="Your account"
         title={data?.name || "Account"}
         description="Your plan, what you have used, and how to leave."
       />

@@ -33,7 +33,6 @@ export function Benchmarks() {
   return (
     <>
       <Head
-        eyebrow="Evaluation"
         title="Model comparisons"
         description="Compare measurements from the same version of an evaluation dataset."
       />
@@ -141,7 +140,6 @@ export function Dependencies() {
   return (
     <>
       <Head
-        eyebrow="Trace evidence"
         title="Observed dependencies"
         description="Service relationships recorded in saved investigation traces."
       />

@@ -165,6 +165,15 @@ def test_workspaces_cannot_see_or_change_each_other(hosted):
     assert patch.status_code == 404
     again = client.post(f"/workspace/incidents/{incident}/investigate", headers=member_b)
     assert again.status_code == 404
+    choice = {"decision": "approved", "option_id": "pool-stop-holder"}
+    decision, decisions = f"/investigations/{run}/decision", f"/investigations/{run}/decisions"
+    assert client.post(decision, json=choice, headers=member_b).status_code == 404
+    assert client.post(decision, json=choice).status_code == 403
+    made = client.post(decision, json=choice, headers=member_a)
+    assert made.status_code == 201 and made.json()["actor"] == "asha"
+    assert len(client.get(decisions, headers=member_a).json()["items"]) == 1
+    assert client.get(decisions, headers=member_b).json()["items"] == []
+    assert client.get(decisions).status_code == 403
     # The public demo shows none of it either.
     public = client.get("/console/incidents").json()["items"]
     assert incident not in [x["id"] for x in public]

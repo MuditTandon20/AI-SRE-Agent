@@ -58,7 +58,7 @@ MEMBER_ROUTES = {
             [
                 r"/workspace",
                 rf"/incidents/{ID}/timeline",
-                rf"/investigations/{UUID}/evidence",
+                rf"/investigations/{UUID}/(?:evidence|decisions)",
             ]
         )
     ),
@@ -68,7 +68,7 @@ MEMBER_ROUTES = {
                 r"/workspace/(?:ingest-key|test-alert|drain|password|delete)",
                 r"/workspace/billing/(?:checkout|cancel)",
                 rf"/workspace/incidents/{ID}/investigate",
-                rf"/investigations/{UUID}/cancel",
+                rf"/investigations/{UUID}/(?:cancel|decision)",
             ]
         )
     ),

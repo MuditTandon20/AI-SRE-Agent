@@ -55,6 +55,21 @@ class Analysis(StrictModel):
         return self
 
 
+class FixOption(StrictModel):
+    """One thing a person could do about the leading cause. Never executed by this application."""
+
+    id: str = Field(pattern=r"^[a-z][a-z-]{2,60}$")
+    title: str = Field(min_length=1, max_length=200)
+    kind: Literal["undo", "mitigate", "fix"]
+    action: str = Field(min_length=1, max_length=1000)
+    why: str = Field(min_length=1, max_length=500)
+    risk: Literal["low", "medium", "high"]
+    risk_note: str = Field(min_length=1, max_length=500)
+    rollback: str = Field(min_length=1, max_length=500)
+    verify: str = Field(min_length=1, max_length=500)
+    evidence: list[str] = Field(max_length=10)
+
+
 class Report(StrictModel):
     schema_version: str = "1"
     incident_id: int
@@ -71,6 +86,9 @@ class Report(StrictModel):
     provider: str
     model: str | None = None
     prompt_version: str = "1"
+    # Best first. Reports stored before these existed have none, and no note.
+    fixes: list[FixOption] = Field(default_factory=list, max_length=3)
+    fix_note: str | None = None
 
     @model_validator(mode="after")
     def check_citations(self):
@@ -89,6 +107,10 @@ class Report(StrictModel):
                 for item in self.evidence
             ):
                 raise ValueError("Current causal claims require current operational evidence")
+        if len({option.id for option in self.fixes}) != len(self.fixes):
+            raise ValueError("Duplicate fix option IDs")
+        if any(not set(option.evidence) <= ids for option in self.fixes):
+            raise ValueError("Fix option cites unknown evidence")
         if self.mode == "live" and any(item.synthetic for item in self.evidence):
             raise ValueError("Synthetic evidence cannot appear in a live report")
         return self
@@ -141,6 +163,19 @@ def markdown_report(report: Report) -> str:
     lines += ["", "## Missing evidence"] + [f"- {x}" for x in report.analysis.missing_evidence]
     lines += ["", "## Suggested next steps (not executed)"]
     lines += [f"- {x}" for x in report.analysis.recommendations]
+    if report.fixes or report.fix_note:
+        lines += ["", "## Fix options (a person decides; nothing is executed)"]
+        lines += [report.fix_note] if report.fix_note else []
+    for rank, option in enumerate(report.fixes, 1):
+        lines += [
+            f"{rank}. {option.title} ({option.risk} risk)",
+            f"   - Do: {option.action}",
+            f"   - Why: {option.why}",
+            f"   - Risk: {option.risk_note}",
+            f"   - Undo: {option.rollback}",
+            f"   - Check: {option.verify}",
+            "   - Evidence: " + ", ".join(option.evidence),
+        ]
     lines += ["", "## Evidence"]
     for item in report.evidence:
         lines += [

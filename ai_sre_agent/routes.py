@@ -9,7 +9,7 @@ from ai_sre_agent.connectors import ConnectorError, Connectors
 from ai_sre_agent.domain import AlertWebhook, InvestigationRequest, Report, markdown_report
 from ai_sre_agent.safety import authorize
 from ai_sre_agent.scenarios import scenario_names
-from ai_sre_agent.store import QueueFull, Store
+from ai_sre_agent.store import FIX_DECISION, QueueFull, Store
 
 router = APIRouter()
 
@@ -114,7 +114,10 @@ def incident_investigations(incident_id: int, request: Request):
     with request.app.state.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
         return {
             "items": cur.execute(
-                "SELECT id,status,mode,created_at,finished_at,error FROM investigations WHERE incident_id=%s ORDER BY created_at DESC LIMIT 100",
+                "SELECT i.id,i.status,i.mode,i.created_at,i.finished_at,i.error,"
+                f"{FIX_DECISION} AS decision FROM investigations i "
+                "LEFT JOIN reports r ON r.investigation_id=i.id "
+                "WHERE i.incident_id=%s ORDER BY i.created_at DESC LIMIT 100",
                 (incident_id,),
             ).fetchall()
         }

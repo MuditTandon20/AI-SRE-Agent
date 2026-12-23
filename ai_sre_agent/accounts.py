@@ -112,7 +112,7 @@ def check_access(request, account):
         r"/incidents/([1-9][0-9]*)(?:/(?:timeline|investigations|status))?", path
     )
     investigation = re.fullmatch(
-        r"/investigations/([a-fA-F0-9-]{36})(?:/(?:report|evidence|reviews|review|cancel|archive))?",
+        r"/investigations/([a-fA-F0-9-]{36})(?:/(?:report|evidence|reviews|review|decisions|decision|cancel|archive))?",
         path,
     )
     row = None
