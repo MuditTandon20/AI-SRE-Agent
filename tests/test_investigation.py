@@ -1,3 +1,4 @@
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -5,11 +6,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ai_sre_agent.app import create_app
+from ai_sre_agent.connectors import Connectors
 from ai_sre_agent.domain import Alert, Evidence, Report, utcnow
 from ai_sre_agent.migrate import apply_migrations
 from ai_sre_agent.notifications import dispatch_once
 from ai_sre_agent.safety import BudgetExceeded
-from ai_sre_agent.store import LeaseLost, Store
+from ai_sre_agent.store import LEASE_SECONDS, LeaseLost, Store
 from ai_sre_agent.worker import run_once
 
 pytestmark = pytest.mark.integration
@@ -161,6 +163,48 @@ def test_expired_lease_recovery_and_old_worker_cannot_write(runtime):
     with pytest.raises(LeaseLost):
         store.checkpoint(old, "collect", {})
     store.checkpoint(replacement, "collect", {"evidence": [], "limitations": ["recovered"]})
+
+
+def test_crashed_job_is_claimable_before_its_deadline_but_a_live_one_is_not(runtime):
+    client, store, conn, settings = runtime
+    settings.investigation_seconds = 600
+    start(client, create_incident(client))
+    job = store.claim(settings)
+
+    def seconds_left():
+        return conn.execute(
+            "SELECT extract(epoch FROM lease_until-now())::float FROM investigations"
+        ).fetchone()[0]
+
+    assert 0 < seconds_left() <= LEASE_SECONDS
+    conn.execute("UPDATE investigations SET lease_until=now()+interval '2 seconds'")
+    assert store.renew(job, settings) and seconds_left() > LEASE_SECONDS - 5
+    assert store.claim(settings) is None
+    # A hung worker cannot renew for ever.
+    conn.execute("UPDATE investigations SET started_at=now()-interval '625 seconds'")
+    conn.execute("UPDATE investigations SET lease_until=now()+interval '1 second'")
+    assert store.renew(job, settings) and seconds_left() <= 5
+    conn.execute("UPDATE investigations SET lease_until=now()-interval '1 second'")
+    assert not store.renew(job, settings)
+    assert store.claim(settings)["attempt"] == 2
+    assert not store.renew(job, settings)
+
+
+def test_worker_renews_its_lease_during_a_slow_call(runtime, monkeypatch):
+    client, store, conn, settings = runtime
+    investigation_id = start(client, create_incident(client))
+    monkeypatch.setattr("ai_sre_agent.worker.RENEW_SECONDS", 0.1)
+    original = Connectors.fixture
+
+    def slow(self, *args):
+        conn.execute("UPDATE investigations SET lease_until=now()+interval '1 second'")
+        time.sleep(1.5)
+        return original(self, *args)
+
+    monkeypatch.setattr(Connectors, "fixture", slow)
+    run_once(store, settings)
+    assert store.get_investigation(investigation_id)["attempt"] == 1
+    assert store.report(investigation_id)
 
 
 def test_persistent_budget_and_queue_backpressure(runtime):

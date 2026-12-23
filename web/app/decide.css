@@ -1,0 +1,304 @@
+/* The line from alert to decision, the fix options and the decision itself. */
+.path {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  list-style: none;
+  margin: 0 0 26px;
+  padding: 24px 26px 22px;
+  border-radius: 16px;
+  background: linear-gradient(115deg, var(--hero-a), var(--hero-b));
+  color: var(--hero-ink);
+}
+.path li {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  color: var(--hero-muted);
+  padding-right: 14px;
+}
+.path li b {
+  margin-top: 12px;
+  font-size: 14px;
+}
+.path small {
+  min-height: 18px;
+  color: var(--hero-muted);
+  overflow-wrap: anywhere;
+}
+.path .done b,
+.path .now b {
+  color: var(--hero-ink);
+}
+/* The rail, and the part of it that this run has covered. */
+.path li:not(:last-child)::before,
+.path .done:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 11px;
+  left: 32px;
+  right: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--hero-line);
+}
+.path .done:not(:last-child)::after {
+  background: var(--hero-accent);
+  transform-origin: left;
+  animation: draw 0.45s ease-out calc(var(--step) * 0.32s + 0.15s) backwards;
+}
+.pathdot {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--hero-line);
+}
+.path .done .pathdot {
+  border-color: var(--hero-accent);
+  background: var(--hero-accent);
+  color: var(--hero-a);
+  animation: pop 0.35s cubic-bezier(0.3, 1.5, 0.5, 1) calc(var(--step) * 0.32s)
+    backwards;
+}
+.path .now .pathdot {
+  position: relative;
+  border-color: var(--hero-accent);
+}
+.path .now .pathdot::before,
+.path .now .pathdot::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--hero-accent);
+}
+.path .now .pathdot::after {
+  animation: ping 1.8s ease-out infinite;
+}
+@keyframes draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+@keyframes ping {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(3);
+    opacity: 0;
+  }
+}
+.cited {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 16px 0;
+}
+.cited .row,
+.cited p {
+  margin: 6px 0 0;
+}
+.causename::first-letter {
+  text-transform: uppercase;
+}
+.othercause + .othercause {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.othercause h3 {
+  margin: 0 0 6px;
+}
+.fixes fieldset {
+  margin: 0 0 18px;
+}
+.fix {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 8px;
+  transition:
+    border-color 0.2s,
+    background-color 0.2s;
+}
+.fix:hover {
+  border-color: var(--field-line);
+}
+.fix.on {
+  border-color: var(--accent);
+  background: var(--subtle);
+}
+.fix > label {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 14px 16px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.fix > label > span:nth-of-type(1) {
+  flex: 1;
+}
+.fix .badge {
+  white-space: nowrap;
+}
+/* The chosen option opens and the last one closes, so the page does not jump. */
+.fixbody {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.32s cubic-bezier(0.2, 0.7, 0.3, 1),
+    opacity 0.2s;
+}
+.fix.on .fixbody {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.fixbody > div {
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 16px 0 43px;
+}
+.fixbody > div > :last-child {
+  margin-bottom: 16px;
+}
+.fixsteps {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 8px 14px;
+  margin: 14px 0;
+}
+.fixsteps dt,
+.fixsteps dd {
+  margin: 0;
+  font-size: 13px;
+}
+.fixrisk {
+  font-size: 13px;
+}
+.fixnote {
+  margin: 12px 0 0;
+}
+.decided {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 18px;
+  padding: 22px;
+  border-radius: 14px;
+  border: 1px solid var(--green);
+  background: var(--green-soft);
+  animation: rise 0.35s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.decided.rejected {
+  border-color: var(--red);
+  background: var(--red-soft);
+}
+.decided h2 {
+  font-size: 18px;
+  margin-bottom: 6px;
+}
+.decided .muted,
+.decided dt {
+  color: var(--ink);
+}
+.decided dt {
+  font-weight: 650;
+}
+.decided blockquote {
+  margin: 0 0 14px;
+  padding-left: 12px;
+  border-left: 2px solid currentColor;
+}
+.mark {
+  width: 48px;
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rejected .mark {
+  stroke: var(--red);
+}
+.mark circle,
+.mark path {
+  stroke-dasharray: 1;
+  animation: trace 0.5s ease-out backwards;
+}
+.mark path {
+  animation: trace 0.3s ease-out 0.42s backwards;
+}
+@keyframes trace {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  1% {
+    opacity: 1;
+  }
+}
+@media (max-width: 800px) {
+  .path {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    padding: 20px;
+  }
+  .path li {
+    grid-template-columns: 24px 1fr;
+    column-gap: 14px;
+    padding: 0;
+  }
+  .path li b {
+    margin: 0;
+    align-self: center;
+  }
+  .path small {
+    grid-column: 2;
+    min-height: 0;
+    margin: 0;
+  }
+  .path li:not(:last-child)::before,
+  .path .done:not(:last-child)::after {
+    top: 28px;
+    bottom: -12px;
+    left: 11px;
+    right: auto;
+    width: 2px;
+    height: auto;
+  }
+  .path .done:not(:last-child)::after {
+    transform-origin: top;
+    animation-name: draw-down;
+  }
+  @keyframes draw-down {
+    from {
+      transform: scaleY(0);
+    }
+  }
+  .fix > label {
+    flex-wrap: wrap;
+  }
+  .fixbody > div {
+    padding: 0 16px;
+  }
+  .fixsteps {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .fixsteps dd {
+    margin-bottom: 10px;
+  }
+  .decided {
+    grid-template-columns: 1fr;
+  }
+}

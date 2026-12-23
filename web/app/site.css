@@ -56,12 +56,12 @@
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   gap: 56px;
   align-items: center;
-  padding: 64px 0 40px;
+  padding: 48px 0 40px;
 }
 .hero h1 {
-  font-size: clamp(32px, 4.6vw, 52px);
-  line-height: 1.08;
-  letter-spacing: -0.025em;
+  font-size: clamp(34px, 5vw, 58px);
+  line-height: 1.04;
+  letter-spacing: -0.035em;
   text-wrap: balance;
   margin-bottom: 20px;
 }
@@ -80,75 +80,246 @@
 .herotext > :nth-child(3) {
   animation-delay: 0.16s;
 }
-.trace {
+.replay {
   margin: 0;
-  padding: 24px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, var(--hero-a), var(--hero-b));
+  padding: 20px 24px 22px;
+  border-radius: 18px;
+  background: linear-gradient(150deg, var(--hero-a), var(--hero-b));
   color: var(--hero-ink);
 }
-.trace figcaption {
+.replay figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   color: var(--hero-muted);
   font-size: 13px;
-  margin-bottom: 14px;
 }
-.trace ol {
+.replay button {
+  padding: 5px 11px;
+  border-color: var(--hero-line);
+  border-radius: 20px;
+  background: transparent;
+  color: var(--hero-ink);
+  font-size: 13px;
+}
+.replay button:hover {
+  background: var(--hero-tint);
+  border-color: var(--hero-accent);
+}
+.replay svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.replay figcaption svg,
+.replay li svg {
+  display: inline;
+  width: auto;
+}
+.replay > svg {
+  margin: 12px 0 18px;
+}
+.replaygrid path {
+  stroke: var(--hero-line);
+  stroke-dasharray: 2 5;
+}
+.replaygrid text {
+  fill: var(--hero-muted);
+  font-size: 11.5px;
+}
+.replaydata .line {
+  fill: none;
+  stroke: var(--hero-accent);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+.replaydata .area {
+  fill: var(--hero-accent);
+  opacity: 0.14;
+}
+/* The playhead uncovers the chart, and each beat appears as it is passed: 8 s in all. */
+.replaydata {
+  animation: uncover 8s linear backwards;
+}
+.playhead {
+  stroke: var(--hero-ink);
+  opacity: 0;
+  animation: sweep 8s linear;
+}
+.beatdot {
+  fill: var(--hero-b);
+  stroke: var(--hero-ink);
+  stroke-width: 2.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pop 0.4s cubic-bezier(0.3, 1.5, 0.5, 1) calc(var(--at) * 8s)
+    backwards;
+}
+@keyframes uncover {
+  from {
+    clip-path: inset(-10px 100% -10px 0);
+  }
+  to {
+    clip-path: inset(-10px 0 -10px 0);
+  }
+}
+@keyframes sweep {
+  from {
+    opacity: 0.7;
+    transform: translateX(0);
+  }
+  98% {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(480px);
+  }
+}
+.replay ol {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.trace li {
-  position: relative;
-  padding: 0 0 18px 24px;
+.replay li {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  gap: 10px;
+  padding: 7px 0;
+  color: var(--hero-muted);
   font-size: 14px;
-  animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+  line-height: 1.5;
+  animation: rise 0.45s cubic-bezier(0.2, 0.7, 0.3, 1) calc(var(--at) * 8s)
+    backwards;
 }
-.trace li::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 6px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--hero-accent);
-}
-.trace li:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 19px;
-  bottom: -2px;
-  width: 1px;
-  background: var(--hero-line);
-}
-.trace li:nth-child(1) {
-  animation-delay: 0.2s;
-}
-.trace li:nth-child(2) {
-  animation-delay: 0.6s;
-}
-.trace li:nth-child(3) {
-  animation-delay: 1s;
-}
-.trace li:nth-child(4) {
-  animation-delay: 1.4s;
-}
-.trace li:nth-child(5) {
-  animation-delay: 2s;
-}
-.trace b {
-  display: block;
+.replay time {
   font-size: 13px;
+  line-height: 21px;
+  font-variant-numeric: tabular-nums;
+}
+.replay li b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--hero-ink);
+}
+.replay .human {
+  margin: 5px -12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--hero-tint);
+}
+.replay .human svg {
   color: var(--hero-accent);
 }
-.trace code {
+.story {
+  display: grid;
+  gap: 72px;
+  padding: 72px 0 40px;
+}
+.story article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 56px;
+  align-items: center;
+}
+.story h2 {
+  font-size: 28px;
+  margin-bottom: 12px;
+  text-wrap: balance;
+}
+.story p {
+  font-size: 16px;
+  max-width: 36em;
+}
+.exhibit {
+  margin: 0;
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+pre.exhibit {
   font-size: 13px;
+  line-height: 1.75;
+  max-height: none;
+}
+.reasons p {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 18px;
+  position: relative;
+  font-size: 13px;
+}
+/* Three sources run down one line into the cause. */
+.reasons p::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 25px;
+  bottom: 3px;
+  width: 2px;
+  background: var(--accent);
+}
+.reasons svg {
+  color: var(--accent-text);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.reasons code {
   overflow-wrap: anywhere;
 }
-.trace .answerline {
-  padding-bottom: 0;
-  font-size: 15px;
+.reasons b {
+  display: block;
+  padding: 11px 15px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 16px;
+}
+.choices {
+  list-style: none;
+}
+.choices li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.choices li + li {
+  margin-top: 8px;
+}
+.choices .on {
+  border-color: var(--accent);
+  background: var(--subtle);
+  font-weight: 650;
+}
+.choices .badge {
+  white-space: nowrap;
+}
+/* Sections settle as they scroll into view, where the browser can tie motion to scroll.
+   They only move: text that waits half-faded cannot be read. */
+@supports (animation-timeline: view()) {
+  .story article > *,
+  .reveal {
+    animation: arrive linear backwards;
+    animation-timeline: view();
+    animation-range: entry 0% entry 90%;
+  }
+  .story .exhibit {
+    animation-range: entry 10% cover 30%;
+  }
+}
+@keyframes arrive {
+  from {
+    transform: translateY(44px);
+  }
 }
 .band {
   padding: 44px 0 12px;
@@ -283,5 +454,13 @@
     grid-template-columns: 1fr;
     gap: 34px;
     padding: 34px 0 20px;
+  }
+  .story {
+    gap: 48px;
+    padding: 44px 0 20px;
+  }
+  .story article {
+    grid-template-columns: 1fr;
+    gap: 20px;
   }
 }

@@ -14,13 +14,15 @@ export function useApi<T>(path: string | null, poll = 0) {
 }
 export function Badge({ children }: { children: React.ReactNode }) {
   const value = String(children).toLowerCase();
-  const tone = /failed|invalid|sev1|rejected|denied/.test(value)
+  const tone = /failed|invalid|sev1|rejected|denied|high risk/.test(value)
     ? "red"
-    : /degraded|partial|abstain|unknown|unavailable|sev2|pending|queued|needs|fixture/.test(
+    : /degraded|partial|abstain|unknown|unavailable|sev2|pending|queued|needs|fixture|waiting|medium risk/.test(
           value,
         )
       ? "amber"
-      : /healthy|completed|delivered|passed|accepted|resolved/.test(value)
+      : /healthy|completed|delivered|passed|accepted|resolved|approved|low risk/.test(
+            value,
+          )
         ? "green"
         : "blue";
   const live = value === "running" ? "live" : "";
@@ -51,8 +53,11 @@ export function State({
     );
   if (loading)
     return (
-      <div className="card skeleton" role="status">
-        Loading workspace data…
+      <div className="skeleton" role="status">
+        <span className="sr-only">Loading workspace data…</span>
+        <i />
+        <i />
+        <i />
       </div>
     );
   if (empty)
@@ -72,19 +77,22 @@ export function Head({
   eyebrow,
   title,
   description,
+  meta,
   children,
 }: {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   description: string;
+  meta?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   return (
     <div className="pagehead">
       <div>
-        <p className="eyebrow">{eyebrow}</p>
+        {eyebrow && <p className="eyebrow">{eyebrow}</p>}
         <h1>{title}</h1>
-        <p className="muted">{description}</p>
+        {description && <p className="muted">{description}</p>}
+        {meta && <div className="meta">{meta}</div>}
       </div>
       <div className="actions">{children}</div>
     </div>
@@ -157,8 +165,8 @@ export function Runs({ items }: { items: Run[] }) {
         <thead>
           <tr>
             <th>Investigation</th>
-            <th>Mode</th>
-            <th>Outcome / state</th>
+            <th>Outcome</th>
+            <th>Fix decision</th>
             <th>Started</th>
             <th>Finished</th>
           </tr>
@@ -177,10 +185,15 @@ export function Runs({ items }: { items: Run[] }) {
                 {r.incident_id && <small>INC-{r.incident_id}</small>}
               </td>
               <td>
-                <Badge>{r.mode}</Badge>
+                <Badge>{runLabel(r)}</Badge>
+                <small>{r.mode}</small>
               </td>
               <td>
-                <Badge>{runLabel(r)}</Badge>
+                {r.decision ? (
+                  <Badge>{r.decision}</Badge>
+                ) : (
+                  <span className="muted">Nothing to decide</span>
+                )}
               </td>
               <td className="tiny">{date(r.created_at)}</td>
               <td className="tiny">{date(r.finished_at)}</td>

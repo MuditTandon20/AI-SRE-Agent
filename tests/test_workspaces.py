@@ -2,6 +2,7 @@
 
 import base64
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -123,6 +124,24 @@ def test_invited_developer_sends_an_incident_and_reads_the_report(hosted):
 
 
 @pytest.mark.integration
+def test_a_slow_workspace_run_keeps_its_lease(hosted, monkeypatch):
+    """Renewal happens on another thread, which must act for the same workspace."""
+    client, conn, _ = hosted
+    _, member, ingest = sign_up(client, conn)
+    monkeypatch.setattr("ai_sre_agent.worker.RENEW_SECONDS", 0.1)
+    original = Connectors.runbooks
+
+    def slow(self, *args):
+        conn.execute("UPDATE investigations SET lease_until=now()+interval '1 second'")
+        time.sleep(1.5)
+        return original(self, *args)
+
+    monkeypatch.setattr(Connectors, "runbooks", slow)
+    run = client.post("/v1/incidents", json=INCIDENT, headers=ingest).json()["investigation_id"]
+    assert client.get(f"/investigations/{run}/report", headers=member).status_code == 200
+
+
+@pytest.mark.integration
 def test_workspaces_cannot_see_or_change_each_other(hosted):
     client, conn, _ = hosted
     first, member_a, ingest_a = sign_up(client, conn, "asha")
@@ -146,6 +165,15 @@ def test_workspaces_cannot_see_or_change_each_other(hosted):
     assert patch.status_code == 404
     again = client.post(f"/workspace/incidents/{incident}/investigate", headers=member_b)
     assert again.status_code == 404
+    choice = {"decision": "approved", "option_id": "pool-stop-holder"}
+    decision, decisions = f"/investigations/{run}/decision", f"/investigations/{run}/decisions"
+    assert client.post(decision, json=choice, headers=member_b).status_code == 404
+    assert client.post(decision, json=choice).status_code == 403
+    made = client.post(decision, json=choice, headers=member_a)
+    assert made.status_code == 201 and made.json()["actor"] == "asha"
+    assert len(client.get(decisions, headers=member_a).json()["items"]) == 1
+    assert client.get(decisions, headers=member_b).json()["items"] == []
+    assert client.get(decisions).status_code == 403
     # The public demo shows none of it either.
     public = client.get("/console/incidents").json()["items"]
     assert incident not in [x["id"] for x in public]

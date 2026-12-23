@@ -1,8 +1,17 @@
 @import "tailwindcss";
 @import "./themes.css";
 @import "./site.css";
+@import "./decide.css";
 @theme {
-  --font-sans: "Segoe UI", Arial, sans-serif;
+  --font-sans:
+    "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto,
+    Arial, sans-serif;
+  --font-mono:
+    "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+:root {
+  /* Lets an open <details> animate to its natural height. */
+  interpolate-size: allow-keywords;
 }
 * {
   box-sizing: border-box;
@@ -11,10 +20,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font:
-    14px/1.55 "Segoe UI",
-    Arial,
-    sans-serif;
+  font: 14px/1.6 var(--font-sans);
 }
 button,
 input,
@@ -89,15 +95,24 @@ p {
   margin-top: 0;
 }
 h1 {
-  font-size: 29px;
-  line-height: 1.2;
-  letter-spacing: -0.8px;
+  font-size: 32px;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
   margin-bottom: 10px;
   font-weight: 700;
+  text-wrap: balance;
+}
+h1::first-letter {
+  text-transform: uppercase;
+}
+h2:has(> svg) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
 }
 h2 {
-  font-size: 15px;
-  letter-spacing: -0.2px;
+  font-size: 17px;
+  letter-spacing: -0.01em;
   margin-bottom: 13px;
   font-weight: 700;
 }
@@ -128,7 +143,7 @@ small {
 .mono,
 code,
 pre {
-  font-family: Consolas, "Courier New", monospace;
+  font-family: var(--font-mono);
 }
 .row {
   display: flex;
@@ -193,11 +208,6 @@ pre {
   font-size: 16px;
   letter-spacing: -0.3px;
 }
-.brand small {
-  font-size: 11px;
-  letter-spacing: 1.4px;
-  color: var(--nav-muted);
-}
 .brandmark {
   width: 36px;
   height: 38px;
@@ -229,15 +239,8 @@ pre {
   border-radius: 50%;
   margin-right: 5px;
 }
-.navlabel {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 1.8px;
-  color: var(--nav-muted);
-  padding-left: 12px;
-  margin-top: 10px;
-}
 nav {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -343,9 +346,9 @@ nav a svg {
 }
 .content {
   width: 100%;
-  max-width: 1700px;
+  max-width: 1440px;
   margin: 0 auto;
-  padding: 32px 34px 48px;
+  padding: 36px 34px 56px;
   flex: 1;
 }
 .pagehead {
@@ -356,17 +359,24 @@ nav a svg {
   margin-bottom: 27px;
 }
 .pagehead p {
-  max-width: 720px;
+  max-width: 68ch;
   margin-bottom: 0;
+  font-size: 15px;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-top: 14px;
+  color: var(--muted);
   font-size: 13px;
 }
 .eyebrow {
-  font-size: 11px !important;
-  letter-spacing: 1.7px;
-  text-transform: uppercase;
+  font-size: 13px !important;
   color: var(--accent-text);
-  font-weight: 750;
-  margin-bottom: 10px !important;
+  font-weight: 600;
+  margin-bottom: 6px !important;
 }
 .actions {
   display: flex;
@@ -375,15 +385,14 @@ nav a svg {
   flex-wrap: wrap;
 }
 .pagehead > .actions {
-  padding-top: 22px;
+  padding-top: 4px;
   flex-shrink: 0;
 }
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 20px;
-  box-shadow: 0 3px 15px var(--shadow);
+  border-radius: 14px;
+  padding: 22px;
   min-width: 0;
 }
 .cardhead {
@@ -405,39 +414,52 @@ nav a svg {
   gap: 16px;
   margin-bottom: 24px;
 }
-.stat svg {
-  color: var(--muted);
+/* Figures share one rule instead of a box each. */
+.stat {
+  padding-top: 14px;
+  border-top: 2px solid var(--line);
+  position: relative;
+}
+.stat::before {
+  content: "";
+  position: absolute;
+  inset: -2px 0 auto;
+  height: 2px;
+  background: var(--accent);
+  transform-origin: left;
+  transform: scaleX(0.14);
+  animation: settle 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
 }
 .statlabel {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--muted);
-  font-weight: 600;
 }
 .statvalue {
-  font-size: 29px;
+  font-size: 38px;
   font-weight: 700;
-  letter-spacing: -0.9px;
-  line-height: 1.2;
-  margin: 13px 0 8px;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  margin: 6px 0;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 .stat:last-child .statvalue {
-  font-size: 22px;
+  font-size: 24px;
+  padding: 7px 0;
 }
 .stat p {
   margin-bottom: 0;
-  font-size: 11.5px;
 }
 .badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   white-space: normal;
-  padding: 4px 7px;
-  border-radius: 5px;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.45;
+  padding: 3px 9px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
   background: var(--subtle);
   color: var(--muted);
 }
@@ -501,20 +523,20 @@ nav a svg {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 13px;
+}
+tbody tr:last-child td {
+  border-bottom: 0;
 }
 th {
   text-align: left;
   color: var(--muted);
-  background: var(--subtle);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.7px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
 }
 th,
 td {
-  padding: 13px 10px;
+  padding: 13px 12px 13px 0;
   border-bottom: 1px solid var(--line);
   vertical-align: middle;
 }
@@ -522,7 +544,7 @@ tbody tr:hover {
   background: var(--subtle);
 }
 td small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 .tablewrap .tiny {
@@ -568,6 +590,10 @@ footer > .dot {
 .filters label {
   flex: 1;
   min-width: 120px;
+}
+.filters input,
+.filters select {
+  height: 40px;
 }
 .filters p {
   flex: 2;
@@ -644,14 +670,19 @@ legend {
   color: var(--muted);
 }
 .skeleton {
-  min-height: 120px;
-  background: linear-gradient(
-    110deg,
-    var(--surface),
-    var(--subtle),
-    var(--surface)
-  );
-  color: var(--muted);
+  display: grid;
+  gap: 14px;
+  padding: 10px 0 20px;
+}
+.skeleton i {
+  height: 18px;
+  border-radius: 6px;
+}
+.skeleton i:nth-of-type(2) {
+  width: 82%;
+}
+.skeleton i:nth-of-type(3) {
+  width: 64%;
 }
 .callout {
   padding: 15px 17px;
@@ -754,11 +785,64 @@ legend {
   border-radius: 0;
   white-space: nowrap;
   padding: 12px 16px;
-  font-size: 12px;
+  font-size: 13px;
+}
+.tabs button:hover {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink);
 }
 .tabs button.active {
   color: var(--accent-text);
   border-color: var(--accent);
+}
+/* One marker slides to the chosen tab or page, where the browser can anchor it. */
+@supports (anchor-name: --a) {
+  .tabs {
+    position: relative;
+  }
+  .tabs button.active {
+    anchor-name: --tab;
+    border-color: transparent;
+  }
+  .tabs::after {
+    content: "";
+    position: absolute;
+    position-anchor: --tab;
+    left: anchor(left);
+    right: anchor(right);
+    bottom: 0;
+    height: 2px;
+    background: var(--accent);
+    transition:
+      left 0.3s cubic-bezier(0.2, 0.7, 0.3, 1),
+      right 0.3s cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+  .sidebar nav a {
+    position: relative;
+    z-index: 1;
+  }
+  .sidebar nav a.active {
+    anchor-name: --here;
+    background: transparent;
+    box-shadow: none;
+    animation: none;
+  }
+  .sidebar nav:has(a.active)::before {
+    content: "";
+    position: absolute;
+    position-anchor: --here;
+    top: anchor(top);
+    bottom: anchor(bottom);
+    left: 0;
+    right: 0;
+    border-radius: 8px;
+    background: var(--nav-active);
+    box-shadow: inset 3px 0 var(--nav-accent);
+    transition:
+      top 0.3s cubic-bezier(0.2, 0.7, 0.3, 1),
+      bottom 0.3s cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
 }
 .hypothesis {
   padding: 16px;
@@ -783,12 +867,15 @@ legend {
   margin-bottom: 6px;
 }
 .citation {
-  font-family: Consolas, monospace;
-  padding: 4px 7px;
+  padding: 4px 11px;
+  border-radius: 20px;
   color: var(--accent-text);
   background: var(--accent-soft);
   border: 1px solid var(--line);
-  font-size: 11.5px;
+  font-size: 13px;
+}
+.citation::first-letter {
+  text-transform: uppercase;
 }
 .citation.against {
   background: var(--red-soft);
@@ -816,8 +903,9 @@ legend {
   font-size: 13px;
 }
 .nextcheck svg {
-  color: var(--green);
+  color: var(--accent-text);
   flex-shrink: 0;
+  margin-top: 3px;
 }
 .nextcheck:last-child {
   border: 0;
@@ -869,7 +957,7 @@ pre {
   font-weight: 650;
 }
 .evidencecard p {
-  font-family: Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   margin-top: 12px;
 }
@@ -983,6 +1071,8 @@ pre {
   border: 0;
   border-left: 1px solid var(--line);
   padding: 0;
+  background: var(--surface);
+  color: var(--ink);
   box-shadow: -10px 0 60px var(--shadow);
   z-index: 20;
 }
@@ -994,6 +1084,9 @@ pre {
 }
 .drawer h3 {
   margin-top: 24px;
+}
+.drawer .actions {
+  margin: 18px 0 14px;
 }
 .login {
   min-height: 100dvh;
@@ -1272,15 +1365,80 @@ nav a.active {
 #report-panel > * {
   animation: rise 0.24s ease-out;
 }
-.stat:hover {
-  border-color: var(--accent);
+.citation:hover,
+.evidencecard:hover {
+  transform: translateY(-1px);
 }
-.skeleton {
+tbody tr {
+  animation: rise 0.36s cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+}
+tbody tr:nth-child(2) {
+  animation-delay: 0.04s;
+}
+tbody tr:nth-child(3) {
+  animation-delay: 0.08s;
+}
+tbody tr:nth-child(4) {
+  animation-delay: 0.12s;
+}
+tbody tr:nth-child(n + 5) {
+  animation-delay: 0.16s;
+}
+/* A page leaves quickly, and the next one's parts rise into place. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(.page) {
+  animation: fade 0.12s ease-in reverse both;
+}
+::view-transition-new(.page) {
+  animation: fade 0.2s ease-out 0.08s both;
+}
+/* New colours open out from the theme button. */
+:root:active-view-transition-type(theme)::view-transition-old(root) {
+  animation: none;
+}
+:root:active-view-transition-type(theme)::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: open 0.55s cubic-bezier(0.4, 0, 0.2, 1);
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes open {
+  from {
+    clip-path: circle(0 at var(--from-x) var(--from-y));
+  }
+  to {
+    clip-path: circle(150vmax at var(--from-x) var(--from-y));
+  }
+}
+@keyframes settle {
+  from {
+    transform: scaleX(1);
+  }
+}
+details::details-content {
+  block-size: 0;
+  overflow: clip;
+  opacity: 0;
+  transition:
+    block-size 0.25s cubic-bezier(0.2, 0.7, 0.3, 1),
+    opacity 0.2s,
+    content-visibility 0.25s allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+.skeleton i {
   background: linear-gradient(
     100deg,
-    var(--surface) 35%,
-    var(--subtle) 50%,
-    var(--surface) 65%
+    var(--subtle) 35%,
+    var(--line) 50%,
+    var(--subtle) 65%
   );
   background-size: 250% 100%;
   animation: shimmer 1.5s linear infinite;
@@ -1289,8 +1447,39 @@ nav a.active {
   background-size: 180% 100%;
   animation: drift 14s ease-in-out infinite alternate;
 }
+.drawer {
+  transform: translateX(100%);
+  transition:
+    transform 0.2s ease-in,
+    overlay 0.2s allow-discrete,
+    display 0.2s allow-discrete;
+}
 .drawer[open] {
-  animation: slide 0.24s cubic-bezier(0.2, 0.7, 0.3, 1);
+  transform: none;
+  transition:
+    transform 0.32s cubic-bezier(0.2, 0.7, 0.3, 1),
+    overlay 0.32s allow-discrete,
+    display 0.32s allow-discrete;
+}
+@starting-style {
+  .drawer[open] {
+    transform: translateX(100%);
+  }
+}
+.drawer::backdrop {
+  opacity: 0;
+  transition:
+    opacity 0.2s,
+    overlay 0.2s allow-discrete,
+    display 0.2s allow-discrete;
+}
+.drawer[open]::backdrop {
+  opacity: 1;
+}
+@starting-style {
+  .drawer[open]::backdrop {
+    opacity: 0;
+  }
 }
 .badge.live::before {
   content: "";
@@ -1322,66 +1511,6 @@ nav a.active {
 @keyframes drift {
   to {
     background-position: 100% 0;
-  }
-}
-@keyframes slide {
-  from {
-    transform: translateX(60px);
-    opacity: 0;
-  }
-}
-/* Where a run is. Each step comes from recorded state, never from a timer. */
-.pipeline {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-  list-style: none;
-  padding: 0;
-  margin: 0 0 22px;
-}
-.pipeline li {
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  position: relative;
-  overflow: hidden;
-}
-.pipeline li small {
-  font-weight: 400;
-}
-.pipeline li::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0 0;
-  height: 3px;
-  background: var(--line);
-}
-.pipeline .done {
-  color: var(--green);
-}
-.pipeline .done::after {
-  background: var(--green);
-}
-.pipeline .now {
-  color: var(--accent-text);
-  border-color: var(--accent);
-}
-.pipeline .now::after {
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  background-size: 50% 100%;
-  background-repeat: no-repeat;
-  animation: sweep 1.4s linear infinite;
-}
-@keyframes sweep {
-  from {
-    background-position: -100% 0;
-  }
-  to {
-    background-position: 200% 0;
   }
 }
 .themes {
@@ -1468,15 +1597,15 @@ nav a.active {
 .meter.full progress::-moz-progress-bar {
   background: var(--red);
 }
-@media (max-width: 800px) {
-  .pipeline {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *:before,
-  *:after {
+  *:after,
+  ::details-content,
+  ::backdrop,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;

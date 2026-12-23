@@ -164,6 +164,129 @@ test("run states, abstention and unresolved citations stay explicit", async ({
   ).toBeVisible();
 });
 
+test("a person approves or rejects a fix, and a missed decision is shown first", async ({
+  page,
+}) => {
+  const fix = {
+    id: "pool-stop-holder",
+    title: "Stop the work that is holding connections",
+    kind: "mitigate",
+    action: "End the export job.",
+    why: "It frees connections in minutes.",
+    risk: "low",
+    risk_note: "Its open transaction rolls back.",
+    rollback: "Start the job again.",
+    verify: "Connections fall below the limit.",
+    evidence: ["evidence-1"],
+  };
+  const raise = {
+    ...fix,
+    id: "pool-raise-limit",
+    title: "Raise the pool size",
+  };
+  const decisions: Record<string, unknown>[] = [];
+  const sent: Record<string, unknown>[] = [];
+  const record = (actor: string, body: Record<string, unknown>) =>
+    decisions.unshift({
+      note: "",
+      option_id: null,
+      ...body,
+      id: decisions.length + 1,
+      created_at: now,
+      actor,
+      title: body.option_id ? raise.title : null,
+    });
+  await page.route("**/api/backend/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/decision")) {
+      const body = route.request().postDataJSON();
+      sent.push(body);
+      if (body.replaces !== (decisions[0]?.id ?? null))
+        return route.fulfill({
+          status: 409,
+          json: {
+            detail: "Someone else has decided since you opened this report",
+          },
+        });
+      record("asha", body);
+      return route.fulfill({ status: 201, json: decisions[0] });
+    }
+    let body: unknown = { items: [], completed: [] };
+    if (path.endsWith("/console/status"))
+      body = {
+        api: "healthy",
+        database: "healthy",
+        worker: "healthy",
+        mode: "fixture",
+        ai: { provider: "deterministic", health: "healthy" },
+      };
+    else if (path.endsWith("/console/overview"))
+      body = {
+        counts: {
+          open_incidents: 1,
+          active_runs: 0,
+          failed_runs: 0,
+          reports: 1,
+          awaiting_decision: 1,
+        },
+        recent_runs: [],
+      };
+    else if (path.endsWith("/decisions")) body = { items: decisions };
+    else if (path.endsWith("/report"))
+      body = { ...report, fixes: [fix, raise], fix_note: "Safest first." };
+    else if (path.endsWith(`/investigations/${runId}`))
+      body = {
+        id: runId,
+        status: "completed",
+        mode: "fixture",
+        created_at: now,
+      };
+    await route.fulfill({ json: body });
+  });
+  await login(page);
+  await expect(
+    page.getByRole("heading", { name: "1 fix needs your decision" }),
+  ).toBeVisible();
+  await page.goto(`/investigations/${runId}`);
+  await expect(page.getByText("Waiting for you")).toBeVisible();
+  // The first option is chosen, and only its details can be reached.
+  await expect(page.getByRole("radio", { name: fix.title })).toBeChecked();
+  const reachable = (option: string) =>
+    page.locator(`${option} .citation`).evaluate((button: HTMLElement) => {
+      button.focus();
+      return document.activeElement === button;
+    });
+  expect(await reachable(".fix.on")).toBe(true);
+  expect(await reachable(".fix:not(.on)")).toBe(false);
+
+  await page.getByRole("button", { name: "Reject all" }).click();
+  await expect(page.getByText(/Say why you reject them/)).toBeVisible();
+  await expect(page.getByLabel(/^Note/)).toBeFocused();
+  expect(sent).toEqual([]);
+
+  // Someone else decides while this report is open.
+  record("ravi", { decision: "rejected", note: "Wrong service" });
+  await page.getByRole("radio", { name: raise.title }).check();
+  await page.getByRole("button", { name: "Approve this fix" }).click();
+  await expect(
+    page.getByRole("heading", { name: "All fixes rejected" }),
+  ).toBeVisible();
+  await expect(page.getByText("Rejected by ravi")).toBeVisible();
+  await expect(page.getByText(/Your choice was not saved/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Change decision" }).click();
+  await page.getByRole("button", { name: "Approve this fix" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Approved: Raise the pool size" }),
+  ).toBeVisible();
+  await expect(page.getByText(/Nothing has been run/)).toBeVisible();
+  await expect(page.getByText("Approved by asha")).toBeVisible();
+  expect(sent.map((x) => [x.decision, x.option_id, x.replaces])).toEqual([
+    ["approved", raise.id, null],
+    ["approved", raise.id, 1],
+  ]);
+});
+
 test("AI setup offers local inference and blocks failed activation", async ({
   page,
 }) => {

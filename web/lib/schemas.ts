@@ -12,6 +12,18 @@ export const evidenceSchema = z.object({
   truncated: z.boolean(),
   synthetic: z.boolean(),
 });
+export const fixSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  kind: z.enum(["undo", "mitigate", "fix"]),
+  action: z.string(),
+  why: z.string(),
+  risk: z.enum(["low", "medium", "high"]),
+  risk_note: z.string(),
+  rollback: z.string(),
+  verify: z.string(),
+  evidence: z.array(z.string()),
+});
 export const reportSchema = z.object({
   investigation_id: z.string(),
   incident_id: z.number(),
@@ -36,6 +48,9 @@ export const reportSchema = z.object({
     missing_evidence: z.array(z.string()),
     recommendations: z.array(z.string()),
   }),
+  // Best first. Reports stored before fix options existed have none.
+  fixes: z.array(fixSchema).default([]),
+  fix_note: z.string().nullish(),
   evidence: z.array(evidenceSchema),
   limitations: z.array(z.string()),
   usage: z.record(z.string(), z.unknown()),
@@ -50,6 +65,16 @@ export const analystUsageSchema = z.object({
 });
 export type Report = z.infer<typeof reportSchema>;
 export type Evidence = z.infer<typeof evidenceSchema>;
+export type FixOption = z.infer<typeof fixSchema>;
+export interface Decision {
+  id: number;
+  created_at: string;
+  decision: "approved" | "rejected";
+  option_id: string | null;
+  title: string | null;
+  note: string;
+  actor: string;
+}
 export interface Incident {
   id: number;
   title: string;
@@ -73,6 +98,8 @@ export interface Run {
   error?: string;
   budget?: Record<string, number>;
   outcome?: string;
+  // Null when the run has no fix options to decide on.
+  decision?: "waiting" | "approved" | "rejected" | null;
 }
 export interface AuditEvent {
   id: number;

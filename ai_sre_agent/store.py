@@ -13,6 +13,19 @@ from ai_sre_agent.incidents import SCOPE_PATTERN
 from ai_sre_agent.safety import digest, redact
 from ai_sre_agent.scenarios import scenario_names
 
+# A crashed worker's job is claimable this soon, while its investigation deadline still has time
+# left. Live workers renew well before this.
+LEASE_SECONDS = 30
+
+
+# What a person has decided about a run's fix options, for queries that join the run as i and its
+# report as r: NULL when there is nothing to decide.
+FIX_DECISION = (
+    "CASE WHEN jsonb_array_length(coalesce(r.body->'fixes','[]'::jsonb))>0 THEN coalesce("
+    "(SELECT split_part(t.kind,'.',2) FROM timeline_events t WHERE t.investigation_id=i.id "
+    "AND t.kind IN ('fix.approved','fix.rejected') ORDER BY t.id DESC LIMIT 1),'waiting') END"
+)
+
 
 class QueueFull(RuntimeError):
     pass
@@ -235,7 +248,7 @@ class Store:
                     # Workspace jobs run only with workspace settings, and the reverse.
                     settings.execution_mode == "provided",
                     token,
-                    settings.investigation_seconds + 30,
+                    LEASE_SECONDS,
                 ),
             ).fetchone()
             if row:
@@ -247,6 +260,23 @@ class Store:
                     row["id"],
                 )
             return row
+
+    def renew(self, job, settings):
+        """Extend a live lease. A hung worker still loses the job soon after its deadline."""
+        with self.pool.connection() as conn:
+            row = conn.execute(
+                "UPDATE investigations SET lease_until=LEAST(now()+(%s * interval '1 second'),"
+                "GREATEST(lease_until,started_at+(%s * interval '1 second'))) "
+                "WHERE id=%s AND status='running' AND lease_token=%s AND lease_until>now() "
+                "RETURNING id",
+                (
+                    LEASE_SECONDS,
+                    settings.investigation_seconds + 30,
+                    job["id"],
+                    job["lease_token"],
+                ),
+            ).fetchone()
+            return row is not None
 
     @staticmethod
     def fence(cur, job):
@@ -312,7 +342,7 @@ class Store:
             self.fence(cur, job)
             self.event(cur, job["incident_id"], kind, details, job["id"])
 
-    def checkpoint(self, job, stage, body):
+    def checkpoint(self, job, stage, body, event=True):
         with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
             self.fence(cur, job)
             cur.execute(
@@ -320,9 +350,10 @@ class Store:
                 "ON CONFLICT (investigation_id,stage) DO UPDATE SET body=EXCLUDED.body,updated_at=now()",
                 (job["id"], stage, Jsonb(redact(body))),
             )
-            self.event(
-                cur, job["incident_id"], "stage." + stage, {"status": "completed"}, job["id"]
-            )
+            if event:
+                self.event(
+                    cur, job["incident_id"], "stage." + stage, {"status": "completed"}, job["id"]
+                )
 
     def finish(self, job, report, settings):
         body = redact(report.model_dump(mode="json"))

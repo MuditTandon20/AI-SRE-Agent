@@ -47,7 +47,7 @@ export function Site({
         <Link href="/privacy">Privacy</Link>
         {paidPlans && <Link href="/refunds">Cancellation and refunds</Link>}
         <span className="footer-end">
-          The agent suggests causes. It never changes your systems.
+          The agent suggests causes and fixes. It never changes your systems.
         </span>
       </footer>
     </div>

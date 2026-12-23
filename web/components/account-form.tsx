@@ -1,13 +1,11 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { UserPlus } from "lucide-react";
 
 // Creates a workspace: from an invite when a token is passed, otherwise by open sign-up.
 // token: undefined = open sign-up, null = still reading the link, "" = bad link.
 export function AccountForm({ token }: { token?: string | null }) {
-  const router = useRouter();
   const invited = token !== undefined;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,7 +33,8 @@ export function AccountForm({ token }: { token?: string | null }) {
               },
             );
             if (!response.ok) throw new Error((await response.json()).detail);
-            router.replace("/setup");
+            // A full load, so that nothing from the previous session stays in memory.
+            window.location.replace("/setup");
           } catch (e) {
             setError(e instanceof Error ? e.message : "Sign-up failed");
             setBusy(false);

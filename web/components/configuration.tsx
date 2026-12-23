@@ -55,7 +55,6 @@ export function AISetup() {
   return (
     <>
       <Head
-        eyebrow="AI & Models"
         title="Configure the analyst."
         description="Choose a supported provider, validate a controlled sample and review the data boundary."
       />
@@ -377,7 +376,6 @@ export function Integrations() {
   return (
     <>
       <Head
-        eyebrow="Data sources"
         title="Integrations"
         description="Verify useful read access. Endpoint reachability alone is not a healthy integration."
       />

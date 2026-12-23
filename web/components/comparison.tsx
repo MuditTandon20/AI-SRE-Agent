@@ -76,7 +76,6 @@ export function AnalystComparison() {
   return (
     <>
       <Head
-        eyebrow="Evaluation"
         title="LLM analyst vs rules"
         description="The same 30 test incidents, answered by an LLM that gathers its own evidence and by a fixed rule set."
       />

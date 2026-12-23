@@ -14,7 +14,6 @@ export function Audit() {
   return (
     <>
       <Head
-        eyebrow="Policies & Audit"
         title="Every recorded step."
         description="Inspect server-generated activity and configuration changes. This event log has no verified tamper-evidence guarantee."
       />
@@ -67,7 +66,6 @@ export function Notifications() {
   return (
     <>
       <Head
-        eyebrow="Delivery operations"
         title="Notifications"
         description="Latest 100 delivery records. Provider acceptance is distinct from confirmed delivery."
       />
@@ -180,7 +178,6 @@ export function HistoryPage() {
   return (
     <>
       <Head
-        eyebrow="Scoped knowledge"
         title="Report history"
         description="Archived reports are unverified historical context, never proof of a current cause."
       />
@@ -286,7 +283,6 @@ export function Runbooks() {
   return (
     <>
       <Head
-        eyebrow="Operational knowledge"
         title="Runbooks"
         description="Bundled reference material. These documents provide context and do not establish a current root cause."
       />
@@ -319,7 +315,6 @@ export function Services() {
   return (
     <>
       <Head
-        eyebrow="Service context"
         title="Services"
         description="Services observed in stored incidents. Counts do not imply live service health or a dependency graph."
       />
@@ -348,7 +343,6 @@ export function SettingsPage() {
   return (
     <>
       <Head
-        eyebrow="Workspace configuration"
         title="Settings & system status"
         description="Deployment-backed configuration and distinct dependency health states."
       />

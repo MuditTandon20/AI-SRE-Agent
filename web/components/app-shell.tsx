@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useState, ViewTransition } from "react";
 import {
   Activity,
   LayoutDashboard,
@@ -74,7 +74,6 @@ export function AppShell({
   hosted?: boolean;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const { data, error } = useApi<Status>("/console/status", 15000);
   const { data: identity } = useApi<{ name: string; role: string }>(
@@ -96,11 +95,7 @@ export function AppShell({
   );
   const current = [...links]
     .sort((a, b) => b[0].length - a[0].length)
-    .find(([path]) =>
-      pathname === "/" && demo
-        ? path === "/comparison"
-        : pathname.startsWith(path),
-    );
+    .find(([path]) => pathname.startsWith(path));
   return (
     <MemberProvider value={member}>
       <DemoModeProvider value={demo}>
@@ -120,10 +115,7 @@ export function AppShell({
               <div className="brandmark">
                 <Activity size={24} />
               </div>
-              <span>
-                <b>AI SRE Agent</b>
-                <small>RELIABILITY CONSOLE</small>
-              </span>
+              <b>AI SRE Agent</b>
             </Link>
             <div className="workspace">
               <span className="dot" />{" "}
@@ -138,7 +130,6 @@ export function AppShell({
                   : "Evidence before explanation"}
               </small>
             </div>
-            <div className="navlabel">Workspace</div>
             <nav aria-label="Primary navigation">
               {visible.map(([path, label, Icon]) => (
                 <Link
@@ -161,8 +152,8 @@ export function AppShell({
             <div className="sidebottom">
               <ShieldCheck size={16} />
               <span>
-                Read-only investigation
-                <small>Recommendations require review</small>
+                Never changes your systems
+                <small>People approve every fix</small>
               </span>
             </div>
           </aside>
@@ -211,8 +202,8 @@ export function AppShell({
                       aria-label="Sign out"
                       onClick={async () => {
                         await fetch("/api/session", { method: "DELETE" });
-                        router.replace(member ? "/" : "/login");
-                        router.refresh();
+                        // A full load, so that nothing from the previous session stays in memory.
+                        window.location.replace(member ? "/" : "/login");
                       }}
                     >
                       <LogOut size={16} />
@@ -257,9 +248,14 @@ export function AppShell({
               )
             )}
             <main id="main" className="content">
-              <div className="page" key={pathname}>
-                {children}
-              </div>
+              <ViewTransition
+                key={pathname}
+                enter="page"
+                exit="page"
+                default="none"
+              >
+                <div className="page">{children}</div>
+              </ViewTransition>
             </main>
             <footer>
               <span className="dot" /> API:{" "}

@@ -57,10 +57,18 @@ For native access to the container API, migrations are performed by the Compose 
 2. Keep the deterministic analyst for a first sample without paid credentials.
 3. Run the database-pool fixture sample. A separate worker processes its durable queue entry.
 4. Open the report, follow citations into stored evidence, and inspect unknowns, limitations and tool calls.
-5. Record an authenticated review or archive the report as unverified history.
+5. Choose a fix and approve it, or reject them all with a reason. Then record a review or archive the report as unverified history.
 6. Configure deployment telemetry URLs and run integration data-access tests before using live mode. Empty query results are degraded, even if an endpoint responds.
 
 Setup progress is shared, persisted operator review. It does not certify source health. Live mode intentionally disables the fixture sample action; use the existing live-lab instructions to inject a known failure.
+
+## Decide on a fix
+
+A completed report lists up to three fixes for its leading cause, best first. If the cause cites a recent change, undoing that change comes first. Each fix states what to do, its risk, how to check it and how to undo it.
+
+The fixes come from a reviewed list in `ai_sre_agent/fixes.py`, not from the model, so a report cannot suggest an invented command. The order is a general rule, not a measurement of your system. A report has no fixes when the evidence is insufficient, confidence is low or the cause is not on the list, and it says which.
+
+Approving a fix records your name, the time and your note in the audit log. It does not run anything: your team makes the change. This is separate from the local-demo executor, which has its own approver token. You can change a decision later; the earlier one stays in the audit log. If someone else decides while you are reading, the console shows their decision before it accepts yours.
 
 ## Access and safety
 

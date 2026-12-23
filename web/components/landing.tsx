@@ -1,34 +1,32 @@
 import Link from "next/link";
-import {
-  ArrowRight,
-  FileSearch,
-  KeyRound,
-  Lock,
-  Scale,
-  Send,
-  ShieldCheck,
-} from "lucide-react";
+import { ArrowRight, KeyRound, Lock, ShieldCheck } from "lucide-react";
 import { plans, rupees } from "@/lib/plans";
 import type { Offer } from "@/lib/offer";
+import { KindIcon } from "./citation";
+import { Replay } from "./replay";
+import { Badge } from "./shared";
 import { Site } from "./site";
 
-const steps = [
-  [
-    Send,
-    "Your alert arrives",
-    "Alertmanager or one HTTP call sends the alert with the logs and metric values you already have.",
-  ],
-  [
-    FileSearch,
-    "The agent weighs it",
-    "It reads the evidence one source at a time and compares causes. When the evidence is too thin, it says so.",
-  ],
-  [
-    Scale,
-    "You check its work",
-    "Each cause links to the evidence behind it, with what is missing and what to look at next.",
-  ],
-] as const;
+const request = `{
+  "title": "Checkout 503s",
+  "service": "checkout-api",
+  "evidence": [
+    { "kind": "logs",
+      "content": "PoolAcquisitionTimeout: …" },
+    { "kind": "metrics",
+      "content": "connections in use: 20 of 20" }
+  ]
+}`;
+const cited = [
+  ["logs", "PoolAcquisitionTimeout: pool of size 20 exhausted"],
+  ["metrics", "db connections in use: 20 of 20"],
+  ["change", "13:58 nightly export moved into the API pod"],
+];
+const fixes = [
+  ["Stop the work that is holding connections", "low risk"],
+  ["Release connections sooner in the code", "medium risk"],
+  ["Raise the pool size within the database limit", "medium risk"],
+];
 const promises = [
   [
     Lock,
@@ -54,9 +52,9 @@ export function Landing({ offer }: { offer: Offer }) {
         <div className="herotext">
           <h1>Know the likely cause before you open the third dashboard.</h1>
           <p>
-            Send an alert with its logs and metrics. In about a minute you get a
-            short report: probable causes, the evidence for each, and what to
-            check next.
+            Send an alert with its logs and metrics. In about a minute you get
+            the likely cause, the evidence behind it, and fixes to choose from.
+            You make the call.
           </p>
           <div className="actions">
             <Link
@@ -74,49 +72,62 @@ export function Landing({ offer }: { offer: Offer }) {
             </Link>
           </div>
         </div>
-        <figure className="trace">
-          <figcaption>Example: checkout returning 503s</figcaption>
-          <ol>
-            <li>
-              <b>14:02 Alert</b>5xx ratio 0.2% → 7.9% on POST /checkout
-            </li>
-            <li>
-              <b>Logs</b>
-              <code>PoolAcquisitionTimeout: pool of size 20 exhausted</code>
-            </li>
-            <li>
-              <b>Metrics</b>
-              <code>db connections in use: 20 of 20</code>
-            </li>
-            <li>
-              <b>Changes</b>
-              <code>13:58 deploy: nightly export moved into API pod</code>
-            </li>
-            <li className="answerline">
-              <b>Likely cause</b>
-              Database pool exhaustion, after the export began holding
-              connections. Three sources cited.
-            </li>
-          </ol>
-        </figure>
+        <Replay />
       </section>
-      <section className="band">
-        <h2>From alert to report</h2>
-        <div className="grid cols3">
-          {steps.map(([Icon, title, text]) => (
-            <div className="card" key={title}>
-              <Icon size={20} className="cardicon" />
-              <h3>{title}</h3>
-              <p className="muted">{text}</p>
-            </div>
-          ))}
-        </div>
+      <section className="band story">
+        <article>
+          <div>
+            <h2>Send what you already have</h2>
+            <p className="muted">
+              Point Alertmanager at your workspace, or make one HTTP call with
+              the logs and metric values around the alert.
+            </p>
+          </div>
+          <pre className="exhibit">{request}</pre>
+        </article>
+        <article>
+          <div>
+            <h2>See why, not only what</h2>
+            <p className="muted">
+              The agent reads one source at a time and compares causes. Every
+              claim opens the evidence behind it. When the evidence is too thin,
+              it says so and names no cause.
+            </p>
+          </div>
+          <div className="exhibit reasons">
+            {cited.map(([kind, text]) => (
+              <p key={kind}>
+                <KindIcon kind={kind} size={16} />
+                <code>{text}</code>
+              </p>
+            ))}
+            <b>Database pool exhaustion</b>
+          </div>
+        </article>
+        <article>
+          <div>
+            <h2>Decide on the fix yourself</h2>
+            <p className="muted">
+              Each option states its risk, how to undo it, and how to check that
+              it worked. Approve one or reject them all; your name and reason
+              are kept. Nothing runs by itself.
+            </p>
+          </div>
+          <ol className="exhibit choices">
+            {fixes.map(([title, risk], index) => (
+              <li key={title} className={index === 0 ? "on" : ""}>
+                <span>{title}</span>
+                <Badge>{risk}</Badge>
+              </li>
+            ))}
+          </ol>
+        </article>
       </section>
       <section className="band">
         <h2>Careful with your production data</h2>
         <div className="grid cols3">
           {promises.map(([Icon, title, text]) => (
-            <div key={title}>
+            <div key={title} className="reveal">
               <Icon size={20} className="cardicon" />
               <h3>{title}</h3>
               <p className="muted">{text}</p>

@@ -13,7 +13,7 @@ flowchart TB
         Proxy[Next.js server: session + origin + path allowlist]
         API[FastAPI: identity + role + scope]
         DB[(PostgreSQL: incidents / queue / checkpoints / reports / outbox)]
-        Worker[Worker: collect -> analyze -> report]
+        Worker[Worker: collect -> analyze -> report, or agent loop]
         Checks[Schema / citation / budget validation]
     end
     subgraph Evidence[Operator-configured read sources]
@@ -85,15 +85,29 @@ erDiagram
 
 Operational incident state is `open -> acknowledged -> resolved`, changed by an engineer. Investigation state is `queued -> running -> completed/failed/cancelled`, with eligible failures/reclaimed leases returning to execution. A completed report does not resolve the operational incident. Provider/model selection is snapshotted at enqueue so later console activation does not silently change an accepted run.
 
-Current graph topology is `START -> collect -> analyze -> report -> END`. The application-owned collect/analyze checkpoints live in PostgreSQL. Dynamic query planning, multiple specialist agents and an additional evidence-collection loop are not implemented by this graph.
+The graph has two shapes. By default it is a fixed line: `START -> collect -> analyze -> report -> END`. With `LLM_AGENT_LOOP=true` and OpenAI or Groq it branches and loops:
+
+```mermaid
+flowchart LR
+    S([START]) --> decide
+    S -.->|resume: tool already chosen| act
+    S -.->|resume: model had failed| collect
+    decide -->|model chose a tool| act
+    act --> decide
+    decide -->|analysis submitted| report
+    decide -->|model unavailable or budget used| collect
+    collect --> analyze --> report --> E([END])
+```
+
+The model picks which fixed read-only tool runs next; it cannot write queries or choose targets. Multiple specialist agents are not implemented. Human approval of remediation is a separate API, not a graph step, because investigations are read-only.
 
 `MODEL_TIMEOUT_SECONDS` independently bounds model/decision HTTP requests and is clamped to the remaining investigation/diagnostic budget. Telemetry reads retain `CONNECTOR_TIMEOUT_SECONDS`. These are application/network bounds, not a hard operating-system preemption guarantee. Interrupted external calls can still incur provider work or billing.
 
-The API accepts incidents and grouped Alertmanager events. PostgreSQL persists accepted work transactionally. Separate workers claim investigations with `FOR UPDATE SKIP LOCKED`, bounded leases and attempt tokens. Every checkpoint/report write checks the current token, status and lease while holding the investigation row lock. Cancellation invalidates the token. Calls are reserved in persisted budgets before requests, so a worker crash cannot reset call counts.
+The API accepts incidents and grouped Alertmanager events. PostgreSQL persists accepted work transactionally. Separate workers claim investigations with `FOR UPDATE SKIP LOCKED`, 30-second leases and attempt tokens. A live worker renews its lease every 10 seconds, until 30 seconds after the investigation deadline at most, so a crashed worker's job can be claimed while time remains to finish it. Every checkpoint/report write checks the current token, status and lease while holding the investigation row lock. Cancellation invalidates the token. Calls are reserved in persisted budgets before requests, so a worker crash cannot reset call counts.
 
-One LangGraph graph performs collection, analysis and reporting. Application-owned PostgreSQL stage checkpoints let retries reuse completed collection/analysis and enforce the same lease boundary as report persistence. This is stage recovery, not arbitrary mid-request resumption. Calls interrupted before their checkpoint can be repeated within the persisted budget. A process crash never guarantees exactly-once provider billing.
+One LangGraph graph performs collection, analysis and reporting. Application-owned PostgreSQL checkpoints let retries reuse completed collection/analysis and enforce the same lease boundary as report persistence. The agent loop is saved after every `decide` and `act` step, so a new attempt keeps the evidence and conversation so far and repeats only the interrupted call. This is step recovery, not arbitrary mid-request resumption. Calls interrupted before their checkpoint can be repeated within the persisted budget. A process crash never guarantees exactly-once provider billing.
 
-The graph uses fixed reviewed read-only operations. Models receive redacted evidence and return structured hypotheses; they receive no shell, executor tool, arbitrary endpoint selection or write credentials. A report has a schema version, actual evidence IDs, source/query/resource/timestamps, contradictions, uncertainty, missing evidence, recommendations and mode. Citation validation proves a reference exists, not that a causal claim is true.
+Both shapes use fixed reviewed read-only operations. Models receive redacted evidence and return structured hypotheses; they receive no shell, executor tool, arbitrary endpoint selection or write credentials. A report has a schema version, actual evidence IDs, source/query/resource/timestamps, contradictions, uncertainty, missing evidence, recommendations and mode. Citation validation proves a reference exists, not that a causal claim is true.
 
 ## Connector contract
 
@@ -126,6 +140,8 @@ Report persistence and notification enqueue happen in one transaction. An outbox
 External notification delivery is at-least-once in crash/timeout windows; Slack MCP and SES do not provide a shared exactly-once transaction with PostgreSQL. Failed attempts stop after three sends. `SES_MIN_SEVERITY` and `SLACK_MIN_SEVERITY` select which incidents reach each destination. An independent authenticated delivery relay can update an accepted notification through `/webhooks/delivery/{id}` using its exact provider ID; duplicate terminal events are idempotent. Verifying AWS SNS signatures and transforming provider-specific callbacks is the relay's responsibility. Operator-triggered `/notifications/{id}/retry` requeues only failed items after reconciliation. `delivered` is never inferred from acceptance.
 
 ## Approval/execution boundary
+
+A report may list up to three fixes from the reviewed list in `ai_sre_agent/fixes.py`; the model only names the cause. A person approves or rejects them in the console, which appends a `fix.approved` or `fix.rejected` event to `timeline_events`. No executor reads those events.
 
 Remediation is disabled by default. A separate executor supports only `reset_demo` for `demo-service/local`. A proposal is immutable and digested, expires, and includes an exact expected scenario. An independent approver token approves that digest. The executor reads persisted approval, checks expiry/digest/action/target/precondition, claims execution, resets the configured local lab, and verifies healthy state. Completed requests return the recorded result. An ambiguous `executing` state after a crash requires manual reconciliation; it is never blindly retried. Resetting a failed demo to healthy is the only supported effect; arbitrary shell, rollback of production changes, and production actions are absent.
 

@@ -104,6 +104,7 @@ describe("console access boundary", () => {
       "notifications",
       "history",
       `investigations/${run}/reviews`,
+      `investigations/${run}/decisions`,
       "console/status/../../settings/ai",
     ])
       expect(allowedPublic("GET", path)).toBe(false);
@@ -170,6 +171,7 @@ describe("payment and progress", () => {
       ]),
     ).toBe(2);
     expect(pipelineStep({ status: "completed" }, events)).toBe(4);
+    expect(pipelineStep({ status: "completed" }, events, true)).toBe(3);
   });
   it("puts a fresh nonce in every page's policy and none on API replies", () => {
     const visit = (path: string) =>
@@ -211,6 +213,8 @@ describe("hosted workspace members", () => {
       ["POST", "workspace/test-alert"],
       ["POST", "workspace/incidents/4/investigate"],
       ["POST", `investigations/${run}/cancel`],
+      ["GET", `investigations/${run}/decisions`],
+      ["POST", `investigations/${run}/decision`],
       ["PUT", "workspace/groq-key"],
       ["DELETE", "workspace/groq-key"],
       ["PATCH", "incidents/4/status"],
@@ -222,6 +226,7 @@ describe("hosted workspace members", () => {
       ["PUT", "settings/ai"],
       ["POST", "incidents/4/investigations"],
       ["POST", "console/sample"],
+      ["POST", `investigations/${run}/review`],
       ["GET", "notifications"],
       ["GET", "history"],
       ["POST", "v1/incidents"],
